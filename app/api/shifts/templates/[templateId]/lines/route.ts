@@ -1,7 +1,8 @@
 ﻿// app/api/shifts/templates/[templateId]/lines/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
+import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
+import { cookies } from "next/headers";
 
 type LineRow = { id: string; plant_id: string | null; org_id: string | null };
 type TemplateRow = { id: string; plant_id: string | null; org_id: string | null };
@@ -46,9 +47,6 @@ export async function POST(
   ctx: { params: { templateId: string } }
 ) {
   try {
-    const access = await requireOrg();
-    if (access.ok === false) return access.response;
-
     const { templateId } = ctx.params;
 
     if (!templateId || typeof templateId !== "string") {
@@ -58,18 +56,25 @@ export async function POST(
       );
     }
 
-    const body = await req.json().catch(() => ({}));
-    const lineIds: string[] = Array.isArray(body?.lineIds) ? body.lineIds : [];
+    const userClient = createRouteHandlerClient({ cookies });
+    const { data: userData, error: authError } = await userClient.auth.getUser();
+    if (authError || !userData.user) {
+      return NextResponse.json({ ok: false, error: "Inicia sesión." }, { status: 401 });
+    }
 
-    const sb = admin();
+    const body = await req.json().catch(() => null);
+    if (!Array.isArray(body?.lineIds) || body.lineIds.some((id: unknown) =>
+        typeof id !== "string" || !id.trim())) {
+      return NextResponse.json({ ok: false, error: "lineIds debe ser una lista válida de IDs." }, { status: 400 });
+    }
+    const lineIds: string[] = Array.from(new Set<string>(body.lineIds));
 
     // 1) Leer plantilla y obtener org/planta base
-    const { data: tpl, error: eTpl } = await sb
+    const { data: tpl, error: eTpl } = await userClient
       .schema("liwa")
       .from("shift_templates")
       .select("id, org_id, plant_id")
       .eq("id", templateId)
-      .eq("org_id", access.orgId)
       .eq("is_active", true)
       .single<TemplateRow>();
 
@@ -105,6 +110,16 @@ export async function POST(
       );
     }
 
+    // El servidor privilegiado sólo se usa después de comprobar el ámbito y rol.
+    const [orgAdmin, plantManager] = await Promise.all([
+      userClient.schema("liwa").rpc("is_admin_of", { p_org: orgId }),
+      userClient.schema("liwa").rpc("has_plant_role", { p_plant: plantId, roles: ["plant_manager"] }),
+    ]);
+    if (!(orgAdmin.data === true || plantManager.data === true)) {
+      return NextResponse.json({ ok: false, error: "Se requieren permisos de administrador o gerente de planta." }, { status: 403 });
+    }
+    const sb = admin();
+
     // 2) Si hay líneas seleccionadas, validarlas contra la plantilla
     if (lineIds.length > 0) {
       const { data: lines, error: eLines } = await sb
@@ -115,11 +130,11 @@ export async function POST(
 
       if (eLines) throw eLines;
 
-      if (!lines?.length) {
+      if (lines?.length !== lineIds.length) {
         return NextResponse.json(
           {
             ok: false,
-            error: "No se encontraron líneas con esos IDs.",
+            error: "Una o más líneas no existen.",
           },
           { status: 400 }
         );

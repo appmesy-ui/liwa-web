@@ -5,8 +5,8 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
+import { getReportPlant, ReportPlantError } from "@/lib/report-plant";
 
 function admin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -33,6 +33,7 @@ type ShiftRow = {
   shift_date: string | null;
   starts_at: string;
   ends_at: string;
+  schedule_timezone: string | null;
 };
 
 type BaseRow = {
@@ -83,11 +84,13 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
 
-    const access = await requireOrg(searchParams.get("org_id"));
-    if (access.ok === false) return access.response;
-    const orgId = access.orgId;
+    const orgIdFilter = searchParams.get("org_id");
     const plantFilter = searchParams.get("plant_id");
     const nowParam = searchParams.get("now"); // opcional para pruebas
+    const plant = await getReportPlant(plantFilter, true);
+    if (orgIdFilter && orgIdFilter !== plant.orgId) {
+      return NextResponse.json({ ok: false, error: "Organización no disponible para la planta." }, { status: 403 });
+    }
 
     // 1) Momento de referencia: ahora (o el que pases en ?now=...)
     const nowTs = nowParam ? new Date(nowParam) : new Date();
@@ -96,27 +99,28 @@ export async function GET(req: NextRequest) {
     }
     const nowIso = nowTs.toISOString();
 
-    // 2) Buscar turno ACTIVO en v_shift_instances_resolved
-    let shiftQ = supabase
-      .from("v_shift_instances_resolved")
+    // 2) Buscar el turno ACTIVO con los límites canónicos materializados
+    const shiftQ = supabase
+      .from("shift_instances")
       .select(
         [
-          "shift_instance_id",
+          "shift_instance_id:id",
           "org_id",
           "plant_id",
           "template_id",
           "shift_date",
           "starts_at",
           "ends_at",
+          "schedule_timezone",
         ].join(",")
       )
+      .eq("org_id", plant.orgId)
+      .eq("plant_id", plant.id)
       .lte("starts_at", nowIso)
       .gt("ends_at", nowIso)
-      .eq("org_id", orgId)
       .order("starts_at", { ascending: false })
       .limit(1);
 
-    if (plantFilter) shiftQ = shiftQ.eq("plant_id", plantFilter);
 
     const { data: shiftRows, error: errShift } = (await shiftQ) as any;
     if (errShift) {
@@ -132,6 +136,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         now: nowIso,
+        plant_name: plant.name,
+        timezone: plant.timezone,
         active_shift: null,
         window: null,
         rows: [],
@@ -175,6 +181,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         now: nowIso,
+        plant_name: plant.name,
+        timezone: activeShift?.schedule_timezone ?? plant.timezone,
         active_shift: activeShift,
         window: {
           from: fromIso,
@@ -190,7 +198,8 @@ export async function GET(req: NextRequest) {
     const { data: lineRows, error: errLines } = await supabase
       .from("lines")
       .select("id, code")
-      .eq("org_id", orgId);
+      .eq("org_id", plant.orgId)
+      .eq("plant_id", plant.id);
 
     if (errLines) {
       console.error("Error loading lines in live-kpis:", errLines);
@@ -306,6 +315,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       now: nowIso,
+        plant_name: plant.name,
+        timezone: activeShift?.schedule_timezone ?? plant.timezone,
       active_shift: activeShift,
       window: {
         from: fromIso,
@@ -316,6 +327,7 @@ export async function GET(req: NextRequest) {
       rows: rowsOut,
     });
   } catch (err: any) {
+    if (err instanceof ReportPlantError) return NextResponse.json({ ok: false, error: err.message }, { status: err.status });
     console.error("live-kpis endpoint error:", err);
     return NextResponse.json(
       { ok: false, error: err?.message || "Unexpected error" },

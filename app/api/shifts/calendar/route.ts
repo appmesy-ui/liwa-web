@@ -1,7 +1,8 @@
 // app/api/shifts/calendar/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
+import { calendarDays } from "@/lib/plant-time";
+import { getScopedPlant, ReportPlantError } from "@/lib/report-plant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,10 @@ type InstanceRow = {
   plant_id: string | null;
   template_id: string | null;
   shift_date: string; // YYYY-MM-DD
+  starts_at: string;
+  ends_at: string;
+  schedule_timezone: string | null;
+  time_basis: string;
 };
 
 type TemplateRow = {
@@ -57,19 +62,22 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const access = await requireOrg();
-    if (access.ok === false) return access.response;
-    const orgId = access.orgId;
-
+    let dates: string[];
+    try {
+      dates = calendarDays(from, to);
+    } catch (e: any) {
+      return NextResponse.json({ ok: false, error: e.message }, { status: 400 });
+    }
+    const plant = await getScopedPlant(plantId);
     const sb = getAdmin();
 
     // 1) Instancias de turno de la planta en el rango
     const { data: instRows, error: e1 } = await sb
       .schema("liwa")
       .from("shift_instances")
-      .select("id, plant_id, template_id, shift_date")
-      .eq("plant_id", plantId)
-      .eq("org_id", orgId)
+      .select("id, plant_id, template_id, shift_date, starts_at, ends_at, schedule_timezone, time_basis")
+      .eq("org_id", plant.orgId)
+      .eq("plant_id", plant.id)
       .gte("shift_date", from)
       .lte("shift_date", to)
       .order("shift_date", { ascending: true });
@@ -82,7 +90,8 @@ export async function GET(req: NextRequest) {
     if (instances.length === 0) {
       return NextResponse.json({
         ok: true,
-        days: buildEmptyDays(from, to),
+        timezone: plant.timezone,
+        days: dates.map((date) => ({ date, instances: [] })),
       });
     }
 
@@ -102,6 +111,8 @@ export async function GET(req: NextRequest) {
         .schema("liwa")
         .from("shift_templates")
         .select("id, code, name, starts_at, ends_at")
+        .eq("org_id", plant.orgId)
+        .eq("plant_id", plant.id)
         .in("id", templateIds);
 
       if (e2) throw e2;
@@ -140,8 +151,10 @@ export async function GET(req: NextRequest) {
       template_id: string | null;
       template_code: string | null;
       template_name: string | null;
-      starts_at: string; // YYYY-MM-DDTHH:mm:ss
+      starts_at: string; // instante canónico ISO
       ends_at: string;
+      timezone: string | null;
+      time_basis: string;
       line_count: number;
     };
 
@@ -151,16 +164,16 @@ export async function GET(req: NextRequest) {
       const date = inst.shift_date.slice(0, 10); // "YYYY-MM-DD"
       const tpl = inst.template_id ? templateMap.get(inst.template_id) : null;
 
-      const startTime = (tpl?.starts_at ?? "00:00:00").slice(0, 8);
-      const endTime = (tpl?.ends_at ?? "00:00:00").slice(0, 8);
 
       const calInst: CalendarInstance = {
         id: inst.id,
         template_id: inst.template_id,
         template_code: tpl?.code ?? null,
         template_name: tpl?.name ?? null,
-        starts_at: `${date}T${startTime}`,
-        ends_at: `${date}T${endTime}`,
+        starts_at: inst.starts_at,
+        ends_at: inst.ends_at,
+        timezone: inst.schedule_timezone ?? plant.timezone,
+        time_basis: inst.time_basis,
         line_count: lineCount.get(inst.id) ?? 0,
       };
 
@@ -169,15 +182,16 @@ export async function GET(req: NextRequest) {
       else byDate.set(date, [calInst]);
     }
 
-    const days = buildEmptyDays(from, to).map((d) => ({
-      ...d,
-      instances: (byDate.get(d.date) ?? []).sort((a, b) =>
-        a.starts_at.localeCompare(b.starts_at)
+    const days = dates.map((date) => ({
+      date,
+      instances: (byDate.get(date) ?? []).sort((a, b) =>
+        Date.parse(a.starts_at) - Date.parse(b.starts_at)
       ),
     }));
 
-    return NextResponse.json({ ok: true, days });
+    return NextResponse.json({ ok: true, timezone: plant.timezone, days });
   } catch (err: any) {
+    if (err instanceof ReportPlantError) return NextResponse.json({ ok: false, error: err.message }, { status: err.status });
     console.error("GET /api/shifts/calendar error", err);
     return NextResponse.json(
       { ok: false, error: err?.message ?? "Error interno" },
@@ -186,19 +200,3 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// Construye la lista de días del rango [from, to]
-function buildEmptyDays(from: string, to: string) {
-  const days: { date: string; instances: any[] }[] = [];
-  const start = new Date(from + "T00:00:00");
-  const end = new Date(to + "T00:00:00");
-
-  for (
-    let d = start;
-    d.getTime() <= end.getTime();
-    d = new Date(d.getTime() + 24 * 60 * 60 * 1000)
-  ) {
-    const iso = d.toISOString().slice(0, 10);
-    days.push({ date: iso, instances: [] });
-  }
-  return days;
-}
