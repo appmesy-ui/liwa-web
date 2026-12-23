@@ -93,10 +93,10 @@ test("failure to write or verify is never falsely acknowledged",async()=>{
   const missing=mock({failLookup:true});await missing.post(payload);
   assert.equal((await missing.post(payload)).body.ok,false);
 });
-test("duplicate replay does not repeat the late-start side effect",async()=>{
+test("the API delegates startup gap generation to the DB trigger",async()=>{
   const m=mock();
   const later={...payload,window_start:"2026-12-23T05:10:00Z",window_end:"2026-12-23T05:11:00Z"};
   const a=await m.post(later);const b=await m.post(later);
   assert.equal(a.body.inserted,1);assert.equal(b.body.duplicates,1);
-  assert.equal(m.events.length,1);assert.equal(m.stats().gapQueries,1);
+  assert.equal(m.events.length,0);assert.equal(m.stats().gapQueries,0);
 });

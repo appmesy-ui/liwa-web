@@ -1,10 +1,14 @@
 // app/api/[id]/classify/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
+import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
 
 // ===== Tipos =====
 type EventRow = {
   id: string;
+  org_id: string;
+  plant_id: string;
+  startup_gap: boolean;
   line_id: string | null;
   machine_id: string | null;
   taxonomy_node_id: string | null;
@@ -31,19 +35,6 @@ type TaxTree = {
 };
 
 // ===== Helper =====
-function getAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  if (!url || !serviceKey) {
-    throw new Error("Faltan variables NEXT_PUBLIC_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY");
-  }
-  return createClient(url, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-    global: { headers: { "X-Client-Info": "liwa-classify" } },
-    db: { schema: "liwa" },
-  });
-}
-
 function buildTree(flat: TaxFlat[]): TaxTree[] {
   const byId = new Map<string, TaxTree>();
   const roots: TaxTree[] = [];
@@ -72,14 +63,17 @@ function buildTree(flat: TaxFlat[]): TaxTree[] {
 // ===== GET =====
 export async function GET(_: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const admin = getAdmin();
+    const client = createRouteHandlerClient({ cookies });
+    const { data: { user }, error: authError } = await client.auth.getUser();
+    if (authError || !user) return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 401 });
+    const db = client.schema("liwa");
     const { id } = params;
 
     // 1) Evento
-    const { data: ev, error: evErr } = await admin
+    const { data: ev, error: evErr } = await db
       .from("events")
       .select(
-        "id,line_id,machine_id,taxonomy_node_id,started_at,ended_at,duration_s,notes,classified_at"
+        "id,org_id,plant_id,startup_gap,line_id,machine_id,taxonomy_node_id,started_at,ended_at,duration_s,notes,classified_at"
       )
       .eq("id", id)
       .limit(1)
@@ -93,9 +87,9 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
     }
 
     // 2) Nombres de línea y máquina
-    const [lineRes, machRes] = await Promise.all([
+    const [lineRes, machRes, plantRes] = await Promise.all([
       ev.line_id
-        ? admin
+        ? db
             .from("lines")
             .select("name")
             .eq("id", ev.line_id)
@@ -103,20 +97,23 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
             .maybeSingle<{ name: string }>()
         : Promise.resolve({ data: null, error: null }),
       ev.machine_id
-        ? admin
+        ? db
             .from("machines")
             .select("name")
             .eq("id", ev.machine_id)
             .limit(1)
             .maybeSingle<{ name: string }>()
         : Promise.resolve({ data: null, error: null }),
+      db.from("plants").select("timezone").eq("id", ev.plant_id).maybeSingle<{ timezone: string | null }>(),
     ]);
 
     // 3) Taxonomía (plana + árbol)
-    const { data: tax, error: taxErr } = await admin
+    const { data: tax, error: taxErr } = await db
       .from("taxonomy_nodes")
       .select("id,name,code,parent_id,requires_detail,is_active")
       .eq("is_active", true)
+      .eq("org_id", ev.org_id)
+      .or(`plant_id.is.null,plant_id.eq.${ev.plant_id}`)
       .limit(5000);
 
     if (taxErr) {
@@ -139,6 +136,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
         ...ev,
         line_name: lineRes?.data?.name ?? null,
         machine_name: machRes?.data?.name ?? null,
+        plant_timezone: plantRes?.data?.timezone ?? null,
       },
       taxonomy_flat: flat,
       taxonomy_tree: tree,
@@ -154,7 +152,10 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
 // ===== PATCH =====
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const admin = getAdmin();
+    const client = createRouteHandlerClient({ cookies });
+    const { data: { user }, error: authError } = await client.auth.getUser();
+    if (authError || !user) return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 401 });
+    const db = client.schema("liwa");
     const { id } = params;
 
     const body = await req.json().catch(() => ({}));
@@ -180,6 +181,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const update: any = {
       taxonomy_node_id,
       status: "classified", // 🔹 Marcamos como clasificado
+      classified_by: user.id,
       classified_at: new Date().toISOString(), // 🔹 Fecha/hora de clasificación
     };
 
@@ -187,7 +189,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       update.notes = notes; // permitimos cadena vacía, pero no undefined
     }
 
-    const { data, error } = await admin
+    const { data, error } = await db
       .from("events")
       .update(update)
       .eq("id", id)

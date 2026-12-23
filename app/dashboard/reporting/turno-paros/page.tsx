@@ -412,7 +412,7 @@ export default function TurnoParosReportPage() {
           </div>
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="text-xs text-slate-400 mb-1">
-              Minutos totales de paro
+              Minutos · suma de eventos
             </div>
             <div className="text-xl font-semibold">
               {formatMinutes(summary?.total_downtime_min)}
@@ -420,7 +420,7 @@ export default function TurnoParosReportPage() {
           </div>
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="text-xs text-slate-400 mb-1">
-              Minutos planificados
+              Minutos · eventos planificados
             </div>
             <div className="text-xl font-semibold">
               {formatMinutes(summary?.total_planned_downtime_min)}
@@ -428,7 +428,7 @@ export default function TurnoParosReportPage() {
           </div>
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <div className="text-xs text-slate-400 mb-1">
-              Minutos no planificados
+              Minutos · eventos no planificados
             </div>
             <div className="text-xl font-semibold">
               {formatMinutes(summary?.total_unplanned_downtime_min)}
@@ -450,7 +450,7 @@ export default function TurnoParosReportPage() {
                 Paros del rango seleccionado
               </h2>
               <p className="text-xs text-slate-400">
-                Una fila por evento de paro. Este dataset es el que podrás
+                Una fila por evento de paro. Las sumas mezclan eventos de máquina y de línea, pueden solaparse y no representan tiempo neto de línea. Este dataset es el que podrás
                 descargar a Excel para hacer Pareto, análisis por máquina, etc.
               </p>
             </div>

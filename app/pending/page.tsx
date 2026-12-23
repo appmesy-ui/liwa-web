@@ -3,9 +3,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { formatPlantDateTime } from "@/lib/plant-time";
 
 type PendingRow = {
   id: string;
+  startup_gap: boolean;
+  plant_timezone: string | null;
   line_code: string | null;
   machine_code: string | null;
   started_at: string | null;
@@ -21,14 +24,6 @@ type ApiResp =
   | { ok: true; rows: any[]; total_count?: number; source?: string }
   | { ok: false; error: string }
   | any;
-
-const dtf = new Intl.DateTimeFormat("es-ES", {
-  year: "2-digit",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 function hmsFromMin(min: number | null) {
   if (min == null || isNaN(min)) return "—";
@@ -94,6 +89,8 @@ export default function PendingPage() {
 
       const mapped: PendingRow[] = (json.rows ?? []).map((r: any) => ({
         id: r.id,
+        startup_gap: r.startup_gap === true,
+        plant_timezone: r.plant_timezone ?? null,
         line_code: r.line_code ?? (r.line_id ? String(r.line_id).slice(0, 8) : null),
         machine_code: r.machine_code ?? (r.machine_id ? String(r.machine_id).slice(0, 8) : null),
         started_at: r.started_at ?? null,
@@ -147,9 +144,9 @@ export default function PendingPage() {
   }, [rows, query, lineFilter]);
 
   function exportCSV() {
-    const headers = ["id", "line_code", "machine_code", "started_at", "ended_at", "duration_min", "classified"];
+    const headers = ["id", "line_code", "machine_code", "startup_gap", "plant_timezone", "started_at", "ended_at", "duration_min", "classified"];
     const body = filtered.map((r) =>
-      [r.id, r.line_code ?? "", r.machine_code ?? "", r.started_at ?? "", r.ended_at ?? "", r.duration_min ?? "", r.classified ?? ""]
+      [r.id, r.line_code ?? "", r.machine_code ?? "", r.startup_gap, r.plant_timezone ?? "", r.started_at ?? "", r.ended_at ?? "", r.duration_min ?? "", r.classified ?? ""]
         .map((x) => (typeof x === "string" && x.includes(",") ? `"${x.replace(/"/g, '""')}"` : String(x)))
         .join(",")
     );
@@ -234,9 +231,9 @@ export default function PendingPage() {
                         {r.line_code ?? "—"}
                       </span>
                     </td>
-                    <td className="px-2 py-3">{r.machine_code ?? "—"}</td>
-                    <td className="px-2 py-3">{r.started_at ? dtf.format(new Date(r.started_at)) : "—"}</td>
-                    <td className="px-2 py-3">{r.ended_at ? dtf.format(new Date(r.ended_at)) : "—"}</td>
+                    <td className="px-2 py-3">{r.startup_gap ? <span className="text-amber-300">Arranque tardío · línea</span> : r.machine_code ?? "—"}</td>
+                    <td className="px-2 py-3">{r.started_at ? formatPlantDateTime(r.started_at, r.plant_timezone) : "—"}</td>
+                    <td className="px-2 py-3">{r.ended_at ? formatPlantDateTime(r.ended_at, r.plant_timezone) : "—"}</td>
                     <td className="px-2 py-3">
                       <span className={"px-2 py-0.5 rounded-md text-xs " + chipColorByMinutes(r.duration_min)}>
                         {hmsFromMin(r.duration_min)}
