@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -111,7 +111,8 @@ function BigKpi({ label, value, sub, chip }:{
 }
 
 /* =============== Página =============== */
-export default function QualityByLinePage({ params }: { params: { line: string } }) {
+export default function QualityByLinePage() {
+  const params = useParams<{ line: string }>();
   const sp = useSearchParams();
   const from = sp.get("from");
   const to = sp.get("to");
@@ -471,6 +472,14 @@ export default function QualityByLinePage({ params }: { params: { line: string }
       {/* === TAB DEFECTOS === */}
       {tab === "defectos" && (
         <>
+          {defRows.length === 0 && !loadingDef && !errDef ? (
+            <div className={`${C.cardBase} ${C.cardSkin} text-sm text-slate-600 dark:text-slate-400`}>
+              LIWA todavía no registra defectos por tipo. El scrap total de la línea está en la pestaña “Resumen”.
+            </div>
+          ) : null}
+
+          {defRows.length > 0 && (
+            <>
           <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
             <BigKpi
               label="Defectos (total)"
@@ -491,6 +500,8 @@ export default function QualityByLinePage({ params }: { params: { line: string }
             <Pareto />
             <DefectsTable />
           </section>
+            </>
+          )}
 
           {errDef && (
             <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">

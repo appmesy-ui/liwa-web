@@ -5,63 +5,25 @@ import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
 
 export async function POST(
   _req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const supabase = createRouteHandlerClient({ cookies });
+  const { id } = await params;
+  const cookieStore = await cookies();
+  const supabase = createRouteHandlerClient({ cookies: () => cookieStore as any });
 
-  // sesión obligatoria
-  const { data: sess } = await supabase.auth.getSession();
-  const user = sess?.session?.user || null;
-  if (!user?.id || !user.email) {
-    return NextResponse.json({ error: "Debes iniciar sesión." }, { status: 401 });
-    }
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Debes iniciar sesión." }, { status: 401 });
 
-  // obtener invitación
-  const { data: inv, error: e1 } = await (supabase as any)
-    .schema("liwa")
-    .from("invitations")
-    .select("id, org_id, email, role, status, expires_at")
-    .eq("id", params.id)
-    .maybeSingle();
+  // La base comprueba email, estado y caducidad, y da el acceso en una sola operación.
+  const { error } = await (supabase as any).schema("liwa").rpc("accept_invitation", { p_id: id });
+  if (!error) return NextResponse.json({ ok: true });
 
-  if (e1) return NextResponse.json({ error: e1.message }, { status: 400 });
-  if (!inv) return NextResponse.json({ error: "Invitación no encontrada." }, { status: 404 });
-
-  // validaciones de estado
-  if (inv.status !== "pending") {
-    return NextResponse.json({ error: `Invitación en estado ${inv.status}.` }, { status: 409 });
+  if (error.code === "42501") {
+    return NextResponse.json({ error: "Esta invitación no corresponde a tu cuenta." }, { status: 403 });
   }
-  if (inv.expires_at && new Date(inv.expires_at) < new Date()) {
-    return NextResponse.json({ error: "La invitación expiró." }, { status: 410 });
+  if (error.code === "P0001") {
+    return NextResponse.json({ error: error.message }, { status: 409 });
   }
-
-  // validar email
-  if (user.email.toLowerCase() !== String(inv.email).toLowerCase()) {
-    return NextResponse.json(
-      { error: "El email de la sesión no coincide con el destinatario de la invitación." },
-      { status: 403 }
-    );
-  }
-
-  // upsert en org_members
-  const { error: e2 } = await (supabase as any)
-    .schema("liwa")
-    .from("org_members")
-    .upsert(
-      { org_id: inv.org_id, user_id: user.id, email: user.email, role: inv.role, status: "active" },
-      { onConflict: "org_id,user_id" }
-    );
-  if (e2) return NextResponse.json({ error: e2.message }, { status: 400 });
-
-  // marcar invitación como aceptada
-  const { error: e3 } = await (supabase as any)
-    .schema("liwa")
-    .from("invitations")
-    .update({ status: "accepted", accepted_at: new Date().toISOString() })
-    .eq("id", inv.id);
-
-  if (e3) return NextResponse.json({ error: e3.message }, { status: 400 });
-
-  return NextResponse.json({ ok: true });
+  console.error("[invitations] aceptar:", error);
+  return NextResponse.json({ error: "No se pudo aceptar la invitación." }, { status: 500 });
 }
-

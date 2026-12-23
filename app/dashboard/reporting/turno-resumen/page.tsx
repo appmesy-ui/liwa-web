@@ -76,6 +76,7 @@ export default function TurnoResumenReportPage() {
           .from("org_members")
           .select("org_id")
           .eq("user_id", userId)
+          .eq("status", "active")
           .limit(1);
 
         if (errMember) throw errMember;

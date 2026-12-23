@@ -12,7 +12,7 @@ const payload = {org_id:"o1",plant_id:"p1",machine_code:"M1",
   window_start:"2026-12-23T06:00:00+01:00",window_end:"2026-12-23T06:01:00+01:00",
   status:"run",good_units_inc:500,scrap_units_inc:2};
 
-function mock({ noShift=false, failWrite=false, failLookup=false }={}) {
+function mock({ noShift=false, failWrite=false, failLookup=false, access={ok:true,orgIds:["o1"]} }={}) {
   const rows=new Map(), events=[];
   let writes=0, gapQueries=0;
   const keyOf = (row) => [row.org_id,row.plant_id,row.machine_id,row.ts_start,row.ts_end].join("|");
@@ -46,8 +46,8 @@ function mock({ noShift=false, failWrite=false, failLookup=false }={}) {
       }
     };return q;
   }};
-  const post=new Function("createClient","NextResponse",clean+"\nreturn POST;")(
-    ()=>supabase,{json:(body,opts)=>({body,status:opts?.status??200})});
+  const post=new Function("requireIngestOrgs","createClient","NextResponse",clean+"\nreturn POST;")(
+    async()=>access,()=>supabase,{json:(body,opts)=>({body,status:opts?.status??200})});
   return {post:body=>post({json:async()=>body}),rows,events,stats:()=>({writes,gapQueries})};
 }
 test("initial 500 and exact retry count once",async()=>{
@@ -99,4 +99,13 @@ test("the API delegates startup gap generation to the DB trigger",async()=>{
   const a=await m.post(later);const b=await m.post(later);
   assert.equal(a.body.inserted,1);assert.equal(b.body.duplicates,1);
   assert.equal(m.events.length,0);assert.equal(m.stats().gapQueries,0);
+});
+test("sin sesión ni token no se escribe nada",async()=>{
+  const m=mock({access:{ok:false,response:{status:401,body:{ok:false}}}});
+  assert.equal((await m.post(payload)).status,401);assert.equal(m.stats().writes,0);
+});
+test("un token no puede escribir en otra organización",async()=>{
+  const m=mock({access:{ok:true,orgIds:["o2"]}});
+  const r=await m.post(payload);
+  assert.equal(r.body.inserted,0);assert.equal(m.stats().writes,0);
 });

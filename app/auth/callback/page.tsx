@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+import { takeNext } from "../../../lib/auth/next-path";
 
 type Stage = "checking" | "recovery" | "done";
 
@@ -47,10 +48,18 @@ export default function AuthCallbackPage() {
 
       // Magic link / OAuth ?code=
       if (code) {
-        const { error } = await supabase.auth.exchangeCodeForSession(code);
-        if (error) { safeReplace("/signin?reason=code_invalid"); return; }
-        // pequeña espera para que AuthSync vea la sesión en cliente
-        setTimeout(() => safeReplace("/dashboard"), 200);
+        // El cliente puede haber canjeado ya el código al arrancar; solo sirve una vez.
+        let { data: { session } } = await supabase.auth.getSession();
+        if (!session) {
+          ({ data: { session } } = await supabase.auth.exchangeCodeForSession(code));
+        }
+        if (!session) {
+          safeReplace(type === "recovery" ? "/signin?reason=recovery_token_invalid" : "/signin?reason=code_invalid");
+          return;
+        }
+        if (type === "recovery") { if (mounted) setStage("recovery"); return; }
+        // Carga completa para que la cabecera vea la sesión.
+        window.location.replace(takeNext());
         return;
       }
 

@@ -1,5 +1,6 @@
 // app/api/events/ingest/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireIngestOrgs } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -10,7 +11,7 @@ export const fetchCache = "force-no-store";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
 export async function OPTIONS() {
@@ -45,6 +46,9 @@ function getAdmin() {
 }
 
 export async function POST(req: NextRequest) {
+  const access = await requireIngestOrgs(req);
+  if (access.ok === false) return access.response;
+
   const supabase = getAdmin();
 
   try {
@@ -68,6 +72,11 @@ export async function POST(req: NextRequest) {
 
       if (!org_id || !plant_id || !machine_code || !started_at || !ended_at) {
         results.push({ ok: false, error: "Missing required fields", machine_code });
+        continue;
+      }
+
+      if (!access.orgIds.includes(org_id)) {
+        results.push({ ok: false, error: "Sin acceso a esa organización", machine_code });
         continue;
       }
 
@@ -162,18 +171,46 @@ export async function POST(req: NextRequest) {
 
       const { error: errIns } = await supabase.from("events").insert(row);
 
+      // 23505: la base ya tiene un paro de esa máquina con ese inicio (reenvío del
+      // gateway). Idéntico: se confirma sin duplicar. Distinto: se avisa y no se pisa.
+      if (errIns?.code === "23505") {
+        const { data: existing, error: errExisting } = await supabase
+          .from("events")
+          .select("ended_at, is_planned, shift_instance_id")
+          .eq("org_id", org_id)
+          .eq("plant_id", plant_id)
+          .eq("machine_id", machine.id)
+          .eq("started_at", startIso)
+          .in("source", ["auto", "api"])
+          .eq("startup_gap", false)
+          .maybeSingle();
+        if (errExisting || !existing) {
+          results.push({ ok: false, error: "Unable to verify existing event", machine_code });
+        } else if (
+          existing.is_planned === is_planned &&
+          existing.ended_at && new Date(existing.ended_at).getTime() === end.getTime()
+        ) {
+          results.push({ ok: true, duplicate: true, inserted: false, machine_code, shift_instance_id: existing.shift_instance_id });
+        } else {
+          results.push({ ok: false, conflict: true, error: "Event already recorded with different values", machine_code });
+        }
+        continue;
+      }
+
       if (errIns) {
         results.push({ ok: false, error: errIns.message, machine_code });
         continue;
       }
 
-      results.push({ ok: true, machine_code, shift_instance_id: shiftId });
+      results.push({ ok: true, duplicate: false, inserted: true, machine_code, shift_instance_id: shiftId });
     }
 
-    const inserted = results.filter((r) => r.ok).length;
+    const inserted = results.filter((r) => r.inserted === true).length;
+    const duplicates = results.filter((r) => r.duplicate === true).length;
+    const conflicts = results.filter((r) => r.conflict === true).length;
 
     return NextResponse.json(
-      { ok: inserted > 0, inserted, details: results },
+      { ok: inserted + duplicates > 0, inserted, duplicates, conflicts, details: results },
       { headers: corsHeaders }
     );
   } catch (err: any) {

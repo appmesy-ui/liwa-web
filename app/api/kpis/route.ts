@@ -5,6 +5,7 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 function admin() {
@@ -84,7 +85,9 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const from = searchParams.get("from");
     const to = searchParams.get("to");
-    const orgId = searchParams.get("org_id");
+    const access = await requireOrg(searchParams.get("org_id"));
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
     const plantFilter = searchParams.get("plant_id");
     // NOTA: aquí no filtramos por línea; se agregan todas las líneas del rango
 
@@ -101,11 +104,9 @@ export async function GET(req: NextRequest) {
       .from("v_shift_instances_resolved")
       .select("shift_instance_id, org_id, plant_id, starts_at, ends_at")
       .lt("starts_at", toIso)
-      .gt("ends_at", fromIso);
+      .gt("ends_at", fromIso)
+      .eq("org_id", orgId);
 
-    if (orgId) {
-      shiftQuery = shiftQuery.eq("org_id", orgId);
-    }
     if (plantFilter) {
       shiftQuery = shiftQuery.eq("plant_id", plantFilter);
     }
@@ -173,7 +174,8 @@ export async function GET(req: NextRequest) {
     // ====================================
     const { data: lines, error: errLines } = await supabase
       .from("lines")
-      .select("id, code");
+      .select("id, code")
+      .eq("org_id", orgId);
 
     if (errLines) {
       console.error("Error loading lines:", errLines);

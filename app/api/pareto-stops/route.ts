@@ -5,6 +5,7 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 type Level = "l1" | "l2";
@@ -41,7 +42,9 @@ export async function GET(req: NextRequest) {
   const percentBase = ((p.get("percent_base") || "total").toLowerCase() as PercentBase) || "total";
   const source = ((p.get("source") || "live").toLowerCase() as Source) || "live";
 
-  const orgId = p.get("org_id");
+  const access = await requireOrg(p.get("org_id"));
+  if (access.ok === false) return access.response;
+  const orgId = access.orgId;
   const plantId = p.get("plant_id");
 
   let fromISO = p.get("from") || undefined;
@@ -78,6 +81,7 @@ export async function GET(req: NextRequest) {
           .from("lines")
           .select("id")
           .eq("code", line)
+          .eq("org_id", orgId)
           .maybeSingle();
         if (error) {
           const msg = error.message || error.details || JSON.stringify(error);
@@ -124,7 +128,7 @@ export async function GET(req: NextRequest) {
       if (planned === "exclude") q = q.eq("is_planned", false);
       if (scope === "line" && lineIdForFilter) q = q.eq("line_id", lineIdForFilter);
       if (level === "l2" && parentL1) q = q.eq("level2", parentL1);
-      if (orgId) q = q.eq("org_id", orgId);
+      q = q.eq("org_id", orgId);
       if (plantId) q = q.eq("plant_id", plantId);
       const { data, error } = await q.limit(50000);
       if (error) {
@@ -141,7 +145,7 @@ export async function GET(req: NextRequest) {
       if (planned === "exclude") q = q.eq("is_planned", false);
       if (scope === "line" && lineIdForFilter) q = q.eq("line_id", lineIdForFilter);
       if (level === "l2" && parentL1) q = q.eq("level2", parentL1);
-      if (orgId) q = q.eq("org_id", orgId);
+      q = q.eq("org_id", orgId);
       if (plantId) q = q.eq("plant_id", plantId);
       const { data, error } = await q.limit(50000);
       if (error) {

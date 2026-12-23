@@ -1,5 +1,6 @@
 // app/api/lines/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,10 @@ export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url);
     const p = url.searchParams;
+
+    const access = await requireOrg(p.get("org_id"));
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
 
     let fromISO = p.get("from") || undefined;
     let toISO = p.get("to") || undefined;
@@ -43,7 +48,8 @@ export async function GET(req: NextRequest) {
       .from("v_events_ui")
       .select("line_id, count:line_id", { count: "exact", head: false })
       .gte("started_at", fromISO!)
-      .lt("started_at", toISO!);
+      .lt("started_at", toISO!)
+      .eq("org_id", orgId);
 
     if (onlyClassified) q = q.eq("classified_ui", true);
     if (planned === "only") q = q.eq("is_planned", true);
@@ -70,7 +76,8 @@ export async function GET(req: NextRequest) {
       .schema("liwa")
       .from("lines")
       .select("id, code, name")
-      .in("id", ids);
+      .in("id", ids)
+      .eq("org_id", orgId);
 
     if (lErr) {
       const msg = lErr.message || lErr.details || JSON.stringify(lErr);

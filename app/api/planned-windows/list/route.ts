@@ -1,5 +1,6 @@
 // app/api/planned-windows/list/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -19,6 +20,10 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!url || !serviceKey) {
@@ -49,6 +54,7 @@ export async function GET(req: NextRequest) {
         "id, org_id, plant_id, line_id, machine_id, start_ts, end_ts, motivo, notas, created_at",
         { count: "exact" }
       )
+      .eq("org_id", orgId)
       .lt("start_ts", toISO)
       .gt("end_ts", fromISO) // estrictamente > from para overlap abierto; usa .gte si quieres incluir borde
       .order("start_ts", { ascending: order === "asc" })

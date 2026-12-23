@@ -44,10 +44,10 @@ export async function GET() {
  */
 export async function POST(
   req: NextRequest,
-  ctx: { params: { templateId: string } }
+  ctx: { params: Promise<{ templateId: string }> }
 ) {
   try {
-    const { templateId } = ctx.params;
+    const { templateId } = await ctx.params;
 
     if (!templateId || typeof templateId !== "string") {
       return NextResponse.json(
@@ -56,7 +56,8 @@ export async function POST(
       );
     }
 
-    const userClient = createRouteHandlerClient({ cookies });
+    const cookieStore = await cookies();
+    const userClient = createRouteHandlerClient({ cookies: () => cookieStore as any });
     const { data: userData, error: authError } = await userClient.auth.getUser();
     if (authError || !userData.user) {
       return NextResponse.json({ ok: false, error: "Inicia sesión." }, { status: 401 });

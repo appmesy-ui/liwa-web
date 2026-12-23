@@ -54,7 +54,6 @@ const getKpiLevel = (value?: number | null) => {
 };
 
 const dtf = new Intl.DateTimeFormat("es-ES", {
-  timeZone: "UTC",
   year: "2-digit",
   month: "2-digit",
   day: "2-digit",
@@ -448,15 +447,19 @@ export default function DashboardPage() {
         const userId = data.session?.user?.id;
         if (userId) {
           const sbAny = supabase as any;
-          const { data: memberships } = await sbAny
+          const { data: memberships, error: membershipsError } = await sbAny
             .schema("liwa").from("org_members")
-            .select("org_id").eq("user_id", userId).limit(1);
+            .select("org_id").eq("user_id", userId).eq("status", "active").limit(1);
           const orgId = memberships?.[0]?.org_id;
+          if (!orgId && !membershipsError) {
+            window.location.replace("/onboarding");
+            return;
+          }
           if (orgId) {
-            const { data: lines } = await sbAny
+            const { data: lines, error: linesError } = await sbAny
               .schema("liwa").from("lines")
               .select("id").eq("org_id", orgId).limit(1);
-            if (!lines || lines.length === 0) {
+            if (!linesError && lines?.length === 0) {
               window.location.replace("/onboarding");
               return;
             }

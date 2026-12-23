@@ -11,7 +11,8 @@ function toInt(v: string | null, def = 0) {
 }
 
 export async function GET(req: NextRequest) {
-  const supabase = createRouteHandlerClient({ cookies });
+  const cookieStore = await cookies();
+  const supabase = createRouteHandlerClient({ cookies: () => cookieStore as any });
 
   const url    = new URL(req.url);
   const from   = url.searchParams.get("from");

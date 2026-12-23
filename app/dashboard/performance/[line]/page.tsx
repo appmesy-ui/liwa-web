@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Gauge, Clock4, Rocket, ArrowLeft } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -52,7 +52,6 @@ const pct = (n?: number | null, d = 2) =>
 const nf = new Intl.NumberFormat("es-ES");
 
 const dtf = new Intl.DateTimeFormat("es-ES", {
-  timeZone: "UTC",
   month: "2-digit",
   day: "2-digit",
   hour: "2-digit",
@@ -74,11 +73,8 @@ const fmtHM = (s?: number | null) => {
 };
 
 /* ===== Página ===== */
-export default function PerformanceByLinePage({
-  params,
-}: {
-  params: { line: string };
-}) {
+export default function PerformanceByLinePage() {
+  const params = useParams<{ line: string }>();
   const sp = useSearchParams();
   const from = sp.get("from");
   const to = sp.get("to");

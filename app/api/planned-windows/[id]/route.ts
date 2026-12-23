@@ -1,5 +1,6 @@
 // app/api/planned-windows/[id]/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrgManager } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -11,9 +12,13 @@ export const dynamic = "force-dynamic";
  */
 export async function DELETE(
   _req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const access = await requireOrgManager();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!url || !serviceKey) {
@@ -23,7 +28,7 @@ export async function DELETE(
       );
     }
 
-    const id = (params?.id || "").trim();
+    const id = ((await params)?.id || "").trim();
     // Validación básica de UUID v4 (relajada: 36 chars con guiones)
     if (!/^[0-9a-fA-F-]{36}$/.test(id)) {
       return NextResponse.json({ ok: false, error: "id inválido" }, { status: 400 });
@@ -40,6 +45,7 @@ export async function DELETE(
       .from("planned_windows")
       .delete()
       .eq("id", id)
+      .eq("org_id", orgId)
       .select("id, org_id, plant_id, line_id, machine_id, start_ts, end_ts, motivo, notas, created_at")
       .single();
 

@@ -3,7 +3,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { formatPlantDateTime } from "../../../../lib/plant-time";
+import { useParams, useSearchParams } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -15,15 +16,6 @@ const pct = (n?: number | null, d = 1) =>
   n == null ? "—" : `${(clamp01(n) * 100).toFixed(d)}%`;
 
 const nf = new Intl.NumberFormat("es-ES");
-
-const dtf = new Intl.DateTimeFormat("es-ES", {
-  timeZone: "UTC",
-  year: "2-digit",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 const fmtHM = (sec?: number | null) => {
   if (!Number.isFinite(sec as number)) return "—";
@@ -55,17 +47,15 @@ type DowntimeRow = {
   duration_s: number | null;
   line_code: string | null;
   machine_code: string | null;
+  plant_timezone?: string | null;
   state?: "pending" | "classified" | null;
   n2_name?: string | null;
   n3_name?: string | null;
 };
 
 /* ===== Página ===== */
-export default function AvailabilityByLinePage({
-  params,
-}: {
-  params: { line: string };
-}) {
+export default function AvailabilityByLinePage() {
+  const params = useParams<{ line: string }>();
   const sp = useSearchParams();
   const from = sp.get("from");
   const to = sp.get("to");
@@ -326,7 +316,7 @@ export default function AvailabilityByLinePage({
                       key={e.id}
                       className="border-t border-white/10 hover:bg-white/[0.06] transition-colors"
                     >
-                      <td className="py-3 pr-4">{dtf.format(new Date(e.started_at))}</td>
+                      <td className="py-3 pr-4">{formatPlantDateTime(e.started_at, e.plant_timezone)}</td>
                       <td className="py-3 px-4">{e.machine_code || "—"}</td>
                       <td className="py-3 px-4">{e.n2_name || "—"}</td>
                       <td className="py-3 px-4">{e.n3_name || "—"}</td>
