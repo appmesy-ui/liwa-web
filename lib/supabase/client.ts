@@ -1,34 +1,11 @@
 // lib/supabase/client.ts
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-let browserClient: SupabaseClient<any, any, any> | null = null;
-
+/**
+ * Cliente del navegador. Guarda la sesión en cookies, igual que el servidor:
+ * con la sesión en localStorage, quien se registraba quedaba fuera del resto de la app.
+ */
 export function getSupabaseBrowserClient(): SupabaseClient<any, any, any> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-
-  // 🔒 SSR / prerender: sin persistencia ni auto refresh
-  if (typeof window === "undefined") {
-    return createClient(url, anon, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false,
-      },
-      db: { schema: "liwa" },
-    }) as SupabaseClient<any, any, any>;
-  }
-
-  // 🧭 Navegador: ✅ persistente y con auto-refresh de forma normal
-  if (browserClient) return browserClient;
-  browserClient = createClient(url, anon, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: false,
-    },
-    db: { schema: "liwa" },
-  }) as SupabaseClient<any, any, any>;
-
-  return browserClient;
+  return createClientComponentClient() as unknown as SupabaseClient<any, any, any>;
 }

@@ -39,15 +39,6 @@ export default function AppHeader({ orgName, userEmail, fromISO, toISO }: Props)
   const pathname = usePathname();
   const supabase = createClientComponentClient();
 
-  // ⛔️ Ocultar header en páginas públicas
-  if (
-    pathname.startsWith("/signin") ||
-    pathname.startsWith("/signup") ||
-    pathname.startsWith("/invite")
-  ) {
-    return null;
-  }
-
   const [hydrated, setHydrated] = useState(false);
   const [isAuthed, setIsAuthed] = useState<boolean>(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -77,6 +68,15 @@ export default function AppHeader({ orgName, userEmail, fromISO, toISO }: Props)
       }),
     []
   );
+
+  // ⛔️ Ocultar header en páginas públicas
+  if (
+    pathname.startsWith("/signin") ||
+    pathname.startsWith("/signup") ||
+    pathname.startsWith("/invite")
+  ) {
+    return null;
+  }
 
   const nextParam = encodeURIComponent(pathname || "/dashboard");
   const signinHref = `/signin?next=${nextParam}`;

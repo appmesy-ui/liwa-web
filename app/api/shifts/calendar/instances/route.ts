@@ -1,6 +1,6 @@
 // app/api/shifts/calendar/instances/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { requireOrg } from "@/lib/auth/org-access";
+import { requireOrgManager } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -45,7 +45,7 @@ type DeletePayload = {
 
 export async function POST(req: NextRequest) {
   try {
-    const access = await requireOrg();
+    const access = await requireOrgManager();
     if (access.ok === false) return access.response;
     const orgId = access.orgId;
 
@@ -209,7 +209,7 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const access = await requireOrg();
+    const access = await requireOrgManager();
     if (access.ok === false) return access.response;
     const orgId = access.orgId;
 

@@ -8,9 +8,9 @@ export const runtime = "nodejs";
 
 export async function GET(_req: NextRequest) {
   try {
-    const cookieStore = cookies();
+    const cookieStore = await cookies();
     // OJO: este helper solo acepta { cookies }, nada de "options"
-    const supabase = createRouteHandlerClient({ cookies: () => cookieStore });
+    const supabase = createRouteHandlerClient({ cookies: () => cookieStore as any });
 
     const {
       data: { session },
@@ -31,18 +31,14 @@ export async function GET(_req: NextRequest) {
       );
     }
 
-    // Si luego quieres leer en el esquema 'liwa':
-    // const { data: profile } = await supabase
-    //   .schema("liwa")
-    //   .from("profiles")
-    //   .select("*")
-    //   .eq("id", session.user.id)
-    //   .single();
+    // RLS: solo devuelve las empresas donde la cuenta es miembro activo.
+    const { data: orgs } = await (supabase as any)
+      .schema("liwa").from("orgs").select("id, name").order("name");
 
     return NextResponse.json({
       ok: true,
       user: session.user,
-      // profile, // ← descomenta si usas la consulta de arriba
+      orgs: orgs ?? [],
     });
   } catch (e: any) {
     return NextResponse.json(

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { getSupabaseBrowserClient } from '../../../lib/supabase/client';
 
 type EventRow = {
@@ -23,7 +23,8 @@ type Node = {
   requires_detail: boolean;
 };
 
-export default function ClassifyEventPage({ params }: { params: { id: string } }) {
+export default function ClassifyEventPage() {
+  const params = useParams<{ id: string }>();
   const supabase = getSupabaseBrowserClient();
   const router = useRouter();
   const [ev, setEv] = useState<EventRow | null>(null);

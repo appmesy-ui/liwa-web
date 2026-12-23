@@ -1,5 +1,6 @@
 "use client";
 
+import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
@@ -34,7 +35,8 @@ const METRIC_TITLES: Record<MetricKey, { title: string; color: string }> = {
   oee:          { title: "OEE",            color: "text-fuchsia-300" },
 };
 
-export default function MetricPage({ params }: { params: { metric?: string } }) {
+export default function MetricPage() {
+  const params = useParams<{ metric: string }>();
   const m = (params.metric || "").toLowerCase();
   const metric = (["availability", "performance", "quality", "oee"].includes(m)
     ? (m as MetricKey)

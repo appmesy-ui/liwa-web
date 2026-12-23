@@ -14,7 +14,8 @@ export class ReportPlantError extends Error {
 // privilegiado. Solo Live puede pedir la primera planta visible por defecto.
 export async function getScopedPlant(plantId: string | null, allowDefault = false) {
   if (!plantId && !allowDefault) throw new ReportPlantError("Selecciona una planta.", 400);
-  const sb = createRouteHandlerClient({ cookies });
+  const cookieStore = await cookies();
+  const sb = createRouteHandlerClient({ cookies: () => cookieStore as any });
   const { data: userData, error: authError } = await sb.auth.getUser();
   if (authError || !userData.user) throw new ReportPlantError("Inicia sesión.", 401);
   let query = sb.schema("liwa").from("plants").select("id, org_id, name, timezone");

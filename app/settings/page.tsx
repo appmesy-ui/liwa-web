@@ -261,6 +261,7 @@ function LinesTab({
           .from("org_members")
           .select("org_id")
           .eq("user_id", userId)
+          .eq("status", "active")
           .limit(1);
         if (error) throw error;
         if (mounted) setOrgId(memberships?.[0]?.org_id ?? null);
@@ -678,6 +679,7 @@ function MachinesTab({
           .from("org_members")
           .select("org_id")
           .eq("user_id", userId)
+          .eq("status", "active")
           .limit(1);
         if (error) throw error;
         if (mounted) setOrgId(memberships?.[0]?.org_id ?? null);
@@ -1193,6 +1195,7 @@ function ShiftsTab({
           .from("org_members")
           .select("org_id")
           .eq("user_id", userId)
+          .eq("status", "active")
           .limit(1);
 
         if (error) throw error;
@@ -1854,6 +1857,7 @@ function CalendarTab({
           .from("org_members")
           .select("org_id")
           .eq("user_id", userId)
+          .eq("status", "active")
           .limit(1);
         if (error) throw error;
 
@@ -2758,6 +2762,7 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
       .from("org_members")
       .select("org_id")
       .eq("user_id", userRes.user.id)
+      .eq("status", "active")
       .limit(1);
     const oid = memberships?.[0]?.org_id ?? null;
     setOrgId(oid);

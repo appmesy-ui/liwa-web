@@ -7,15 +7,6 @@ import type { Metadata, Viewport } from "next";
 import AppHeader from "../components/AppHeader";
 import { cookies } from "next/headers";
 import { createServerComponentClient } from "@supabase/auth-helpers-nextjs";
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "../lib/supabase-env";
-
-const supabase = createServerComponentClient(
-  { cookies },
-  {
-    supabaseUrl: SUPABASE_URL,
-    supabaseKey: SUPABASE_ANON_KEY,
-  }
-);
 
 export const metadata: Metadata = {
   title: "LIWA",
@@ -39,7 +30,8 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   // ✅ Solo mostramos el header si hay sesión
-  const supabase = createServerComponentClient({ cookies });
+  const cookieStore = await cookies();
+  const supabase = createServerComponentClient({ cookies: () => cookieStore as any });
   const {
     data: { session },
   } = await supabase.auth.getSession();

@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -111,7 +111,8 @@ function BigKpi({ label, value, sub, chip }:{
 }
 
 /* =============== Página =============== */
-export default function QualityByLinePage({ params }: { params: { line: string } }) {
+export default function QualityByLinePage() {
+  const params = useParams<{ line: string }>();
   const sp = useSearchParams();
   const from = sp.get("from");
   const to = sp.get("to");
