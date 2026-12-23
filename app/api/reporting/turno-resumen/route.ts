@@ -6,6 +6,8 @@ export const fetchCache = "force-no-store";
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { parseCalendarDate, plantDayRange } from "@/lib/plant-time";
+import { getReportPlant, ReportPlantError } from "@/lib/report-plant";
 
 function admin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -62,6 +64,7 @@ type TurnoResumenResponse = {
     from: string;
     to: string;
     plantId: string | null;
+    timezone: string;
     lineId: string | null;
   };
   rows?: TurnoResumenRow[];
@@ -69,30 +72,6 @@ type TurnoResumenResponse = {
 };
 
 /* ================ Helpers internos ================ */
-
-function parseDateParam(name: string, value: string | null): string {
-  if (!value) {
-    throw new Error(`Falta el parámetro obligatorio "${name}" (YYYY-MM-DD).`);
-  }
-
-  const trimmed = value.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    throw new Error(
-      `Parámetro "${name}" inválido. Usa formato YYYY-MM-DD (ej. 2025-12-01).`
-    );
-  }
-
-  return trimmed;
-}
-
-/**
- * Convierte YYYY-MM-DD a ISO inicio de día y fin de día (UTC) para filtrar.
- */
-function toDayRangeIso(from: string, to: string) {
-  const fromIso = new Date(from + "T00:00:00.000Z").toISOString();
-  const toIso = new Date(to + "T23:59:59.999Z").toISOString();
-  return { fromIso, toIso };
-}
 
 /* ======================= GET ======================= */
 
@@ -112,8 +91,9 @@ export async function GET(req: NextRequest) {
     let to: string;
 
     try {
-      from = parseDateParam("from", fromParam);
-      to = parseDateParam("to", toParam);
+      from = parseCalendarDate(fromParam, "Desde");
+      to = parseCalendarDate(toParam, "Hasta");
+      if (to < from) throw new Error("Hasta debe ser igual o posterior a Desde.");
     } catch (e: any) {
       return NextResponse.json<TurnoResumenResponse>(
         { ok: false, error: e?.message ?? "Parámetros de fecha inválidos." },
@@ -121,7 +101,13 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const { fromIso, toIso } = toDayRangeIso(from, to);
+    const plant = await getReportPlant(plantId);
+    let range: ReturnType<typeof plantDayRange>;
+    try {
+      range = plantDayRange(from, to, plant.timezone);
+    } catch (e: any) {
+      return NextResponse.json<TurnoResumenResponse>({ ok: false, error: e.message }, { status: 400 });
+    }
 
     // Construimos la query sobre la vista v_reporting_shift_summary
     const selectColumns = [
@@ -144,14 +130,12 @@ export async function GET(req: NextRequest) {
     let query = supabase
       .from("v_reporting_shift_summary")
       .select(selectColumns)
-      .gte("shift_start", fromIso)
-      .lte("shift_start", toIso)
+      .eq("org_id", plant.orgId)
+      .eq("plant_id", plant.id)
+      .gte("shift_start", range.fromIso)
+      .lt("shift_start", range.toExclusiveIso)
       .order("shift_start", { ascending: false })
       .order("line_code", { ascending: true });
-
-    if (plantId) {
-      query = query.eq("plant_id", plantId);
-    }
 
     if (lineId) {
       // lineId aquí representa el código de línea (L1, L2, etc.)
@@ -255,7 +239,8 @@ export async function GET(req: NextRequest) {
         filters: {
           from,
           to,
-          plantId: plantId || null,
+          plantId: plant.id,
+          timezone: plant.timezone,
           lineId: lineId || null,
         },
         rows,
@@ -264,6 +249,7 @@ export async function GET(req: NextRequest) {
       { status: 200 }
     );
   } catch (err: any) {
+    if (err instanceof ReportPlantError) return NextResponse.json<TurnoResumenResponse>({ ok: false, error: err.message }, { status: err.status });
     console.error("[turno-resumen] Endpoint error:", err);
     return NextResponse.json<TurnoResumenResponse>(
       {

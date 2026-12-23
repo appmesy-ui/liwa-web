@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import LiveKpiCard from "@/components/LiveKpiCard";
+import { formatPlantDateTime } from "@/lib/plant-time";
 
 /* ===== Config máquinas para tarjetas MQTT ===== */
 const MACHINES = ["M1", "M2", "M5", "M7"];
@@ -43,6 +44,8 @@ type LiveResp =
   | {
       ok: true;
       now: string;
+      timezone: string;
+      plant_name: string;
       active_shift: LiveShift | null;
       window: LiveWindow | null;
       rows: LiveRow[];
@@ -68,21 +71,6 @@ function fmtHMS(sec?: number | null) {
 }
 
 const nf = new Intl.NumberFormat("es-ES");
-
-function fmtDateTime(ts?: string | null) {
-  if (!ts) return "—";
-  try {
-    return new Date(ts).toLocaleString("es-ES", {
-      year: "2-digit",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return ts;
-  }
-}
 
 /* ===== Página Live Turno + Máquinas ===== */
 export default function LiveDashboardPage() {
@@ -123,6 +111,7 @@ export default function LiveDashboardPage() {
   }, []);
 
   const activeShift = data && data.ok ? data.active_shift : null;
+  const plantInfo = data && data.ok ? data : null;
   const windowInfo = data && data.ok ? data.window : null;
   const rows = data && data.ok ? data.rows : [];
 
@@ -195,7 +184,7 @@ export default function LiveDashboardPage() {
       {/* Info de turno activo */}
       <section className="liwa-panel p-4 md:p-5">
         <h2 className="text-lg font-semibold tracking-tight text-slate-100 mb-3">
-          Turno en curso
+          Turno en curso{plantInfo?.plant_name ? ` · ${plantInfo.plant_name}` : ""}
         </h2>
 
         {!activeShift && !loading && (
@@ -213,10 +202,10 @@ export default function LiveDashboardPage() {
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-400">Inicio / Fin</div>
+              <div className="text-xs text-slate-400">Inicio / Fin · {plantInfo?.timezone ?? "UTC"}</div>
               <div className="font-medium">
-                {fmtDateTime(activeShift.starts_at)} →{" "}
-                {fmtDateTime(activeShift.ends_at)}
+                {formatPlantDateTime(activeShift.starts_at, plantInfo?.timezone)} →{" "}
+                {formatPlantDateTime(activeShift.ends_at, plantInfo?.timezone)}
               </div>
             </div>
             <div>

@@ -4,6 +4,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+import { formatPlantDateTime } from "@/lib/plant-time";
 
 /* ==== Tipos de datos (API nuevo reporting) ==== */
 type TurnoResumenRow = {
@@ -43,6 +44,7 @@ type TurnoResumenResponse = {
   filters?: {
     from: string;
     to: string;
+    timezone: string;
     plantId: string | null;
     lineId: string | null;
   };
@@ -50,7 +52,7 @@ type TurnoResumenResponse = {
   summary?: TurnoResumenSummary;
 };
 
-type Plant = { id: string; name: string };
+type Plant = { id: string; name: string; timezone: string | null };
 type Line = { id: string; code: string; name: string };
 
 /* ==== Página ==== */
@@ -77,6 +79,7 @@ export default function TurnoResumenReportPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasTried, setHasTried] = useState(false);
+  const [reportTimezone, setReportTimezone] = useState<string | null>(null);
 
   /* ============================
    * 1) Cargar org_id, planta y líneas (igual patrón que Settings)
@@ -120,7 +123,7 @@ export default function TurnoResumenReportPage() {
         const { data: plants, error: errPlants } = await sb
           .schema("liwa")
           .from("plants")
-          .select("id, name")
+          .select("id, name, timezone")
           .eq("org_id", oid)
           .order("name");
 
@@ -136,6 +139,7 @@ export default function TurnoResumenReportPage() {
         const currentPlant: Plant = {
           id: firstPlant.id as string,
           name: (firstPlant.name as string) ?? "Planta",
+          timezone: (firstPlant.timezone as string | null) ?? null,
         };
 
         if (!mounted) return;
@@ -207,6 +211,7 @@ export default function TurnoResumenReportPage() {
     setError(null);
     setRows([]);
     setSummary(null);
+    setReportTimezone(null);
 
     try {
       if (!plant) {
@@ -248,20 +253,15 @@ export default function TurnoResumenReportPage() {
         { method: "GET" }
       );
 
-      if (!res.ok) {
-        throw new Error(
-          `No se pudo cargar el resumen de turnos (HTTP ${res.status}).`
-        );
-      }
-
       const json = (await res.json()) as TurnoResumenResponse;
-      if (!json.ok) {
+      if (!res.ok || !json.ok) {
         throw new Error(json.error || "No se encontraron datos para el rango.");
       }
 
       const apiRows = json.rows ?? [];
       const apiSummary = json.summary ?? null;
 
+      setReportTimezone(json.filters?.timezone ?? plant.timezone);
       setRows(apiRows);
       setSummary(apiSummary);
     } catch (err: any) {
@@ -285,6 +285,7 @@ export default function TurnoResumenReportPage() {
 
     const header = [
       "plant_id",
+      "plant_timezone",
       "line_code",
       "shift_start",
       "shift_end",
@@ -303,6 +304,7 @@ export default function TurnoResumenReportPage() {
     const linesCsv = visibleRows.map((r) =>
       [
         r.plant_id,
+        reportTimezone ?? plant?.timezone ?? "",
         r.line_code,
         r.shift_start,
         r.shift_end,
@@ -370,17 +372,8 @@ export default function TurnoResumenReportPage() {
     return `${pct}%`;
   }
 
-  function formatDateTime(value: string) {
-    if (!value) return "--";
-    const d = new Date(value);
-    if (isNaN(d.getTime())) return value;
-    return d.toLocaleString("es-ES", {
-      year: "2-digit",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  function formatDateTime(value?: string | null) {
+    return formatPlantDateTime(value, reportTimezone ?? plant?.timezone);
   }
 
   const plantLabel =
@@ -429,11 +422,12 @@ export default function TurnoResumenReportPage() {
               <span className="inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
                 {plantLabel}
               </span>
+              <span className="ml-2">Hora: {plant?.timezone ?? "zona pendiente"}</span>
             </div>
           </div>
 
           <p className="text-xs text-slate-500">
-            Selecciona un rango de fechas y las líneas que quieras analizar. El
+            Selecciona fechas locales de inicio de turno y las líneas que quieras analizar. El
             sistema consulta la vista de resumen de turnos y devuelve una tabla
             lista para exportar a Excel (una fila = una línea en un turno).
           </p>

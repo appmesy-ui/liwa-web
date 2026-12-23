@@ -6,6 +6,8 @@ export const fetchCache = "force-no-store";
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { parseCalendarDate, plantDayRange } from "@/lib/plant-time";
+import { getReportPlant, ReportPlantError } from "@/lib/report-plant";
 
 /**
  * Cliente admin (solo para reporting)
@@ -62,22 +64,12 @@ type ParosResponse = {
   filters?: {
     from: string;
     to: string;
+    plantId: string;
+    timezone: string;
   };
   rows?: ParoRow[];
   summary?: ParosSummary;
 };
-
-function parseDateParam(value: string | null, label: string): string {
-  if (!value) {
-    throw new Error(`Falta parámetro obligatorio: ${label}`);
-  }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error(
-      `Formato de ${label} inválido. Usa YYYY-MM-DD (ej. 2025-12-01).`
-    );
-  }
-  return value;
-}
 
 export async function GET(req: NextRequest) {
   const supabase = admin();
@@ -87,13 +79,15 @@ export async function GET(req: NextRequest) {
 
     const fromRaw = searchParams.get("from");
     const toRaw = searchParams.get("to");
+    const plantId = searchParams.get("plantId");
 
     let from: string;
     let to: string;
 
     try {
-      from = parseDateParam(fromRaw, "from");
-      to = parseDateParam(toRaw, "to");
+      from = parseCalendarDate(fromRaw, "Desde");
+      to = parseCalendarDate(toRaw, "Hasta");
+      if (to < from) throw new Error("Hasta debe ser igual o posterior a Desde.");
     } catch (err: any) {
       return NextResponse.json<ParosResponse>(
         { ok: false, error: err?.message || "Parámetros de fecha inválidos." },
@@ -101,31 +95,22 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Rango [from, toExclusive)
-    const fromDate = new Date(`${from}T00:00:00Z`);
-    const toDate = new Date(`${to}T00:00:00Z`);
-    const toExclusive = new Date(toDate.getTime() + 24 * 60 * 60 * 1000);
-
-    if (isNaN(fromDate.getTime()) || isNaN(toDate.getTime())) {
-      return NextResponse.json<ParosResponse>(
-        {
-          ok: false,
-          error:
-            "No se pudo interpretar las fechas proporcionadas. Revisa el formato.",
-        },
-        { status: 400 }
-      );
+    const plant = await getReportPlant(plantId);
+    let range: ReturnType<typeof plantDayRange>;
+    try {
+      range = plantDayRange(from, to, plant.timezone);
+    } catch (e: any) {
+      return NextResponse.json<ParosResponse>({ ok: false, error: e.message }, { status: 400 });
     }
-
-    const fromIso = fromDate.toISOString();
-    const toIso = toExclusive.toISOString();
 
     // Consulta a la vista EXISTENTE v_events_ui
     const { data, error } = await supabase
       .from("v_events_ui")
       .select("*")
-      .gte("started_at", fromIso)
-      .lt("started_at", toIso)
+      .eq("org_id", plant.orgId)
+      .eq("plant_id", plant.id)
+      .gte("started_at", range.fromIso)
+      .lt("started_at", range.toExclusiveIso)
       .order("started_at", { ascending: true });
 
     if (error) {
@@ -243,13 +228,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json<ParosResponse>(
       {
         ok: true,
-        filters: { from, to },
+        filters: { from, to, plantId: plant.id, timezone: plant.timezone },
         rows,
         summary,
       },
       { status: 200 }
     );
   } catch (err: any) {
+    if (err instanceof ReportPlantError) return NextResponse.json<ParosResponse>({ ok: false, error: err.message }, { status: err.status });
     console.error("[turno-paros] Endpoint error:", err);
     return NextResponse.json<ParosResponse>(
       {

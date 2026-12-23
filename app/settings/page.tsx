@@ -6,12 +6,14 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+import { formatPlantClock, formatPlantDateTime, formatCalendarDate, plantCalendarDate, requirePlantTimezone } from "@/lib/plant-time";
 
 /* ==== Tipos ==== */
 type Plant = {
   id: string;
   org_id: string | null;
   name: string;
+  timezone?: string | null;
 };
 
 type Line = {
@@ -1778,6 +1780,8 @@ function CalendarTab({
     template_name: string | null;
     starts_at: string;
     ends_at: string;
+    timezone: string | null;
+    time_basis: string;
     line_count: number;
   };
 
@@ -1802,6 +1806,11 @@ function CalendarTab({
   const [plants, setPlants] = useState<Plant[]>([]);
   const [plantId, setPlantId] = useState<string>("");
   const [err, setErr] = useState<string | null>(null);
+  const [timezoneInput, setTimezoneInput] = useState("");
+  const [timezoneSaving, setTimezoneSaving] = useState(false);
+  const [timezoneError, setTimezoneError] = useState<string | null>(null);
+  const selectedPlant = plants.find((p) => p.id === plantId);
+  const plantTimezone = selectedPlant?.timezone ?? null;
 
   const [month, setMonth] = useState<Date>(() => startOfMonth(new Date()));
   const [days, setDays] = useState<CalendarDay[]>([]);
@@ -1856,7 +1865,7 @@ function CalendarTab({
           const { data: prows, error: e2 } = await sb
             .schema("liwa")
             .from("plants")
-            .select("id, name")
+            .select("id, name, timezone")
             .eq("org_id", oid)
             .order("name");
           if (e2) throw e2;
@@ -1874,6 +1883,33 @@ function CalendarTab({
       mounted = false;
     };
   }, [supabase, sb]);
+
+  useEffect(() => {
+    setSelectedDate(null);
+    setTimezoneInput("");
+    setTimezoneError(null);
+    if (!plantTimezone) return;
+    const [year, monthNumber] = plantCalendarDate(Date.now(), plantTimezone).split("-").map(Number);
+    setMonth(new Date(year, monthNumber - 1, 1));
+  }, [plantId, plantTimezone]);
+
+  async function saveInitialTimezone() {
+    if (!plantId || plantTimezone) return;
+    setTimezoneSaving(true);
+    setTimezoneError(null);
+    try {
+      const timezone = requirePlantTimezone(timezoneInput.trim());
+      const { data, error } = await sb.schema("liwa").from("plants")
+        .update({ timezone }).eq("id", plantId).is("timezone", null)
+        .select("id, timezone").single();
+      if (error || !data) throw new Error("No se pudo guardar la zona. Se requieren permisos de administrador de la organización.");
+      setPlants((old) => old.map((plant) => plant.id === plantId ? { ...plant, timezone: data.timezone } : plant));
+    } catch (e: any) {
+      setTimezoneError(e.message);
+    } finally {
+      setTimezoneSaving(false);
+    }
+  }
 
   // 2) Cargar calendario desde el endpoint /api/shifts/calendar
   useEffect(() => {
@@ -1923,7 +1959,7 @@ function CalendarTab({
     return () => {
       cancelled = true;
     };
-  }, [plantId, month]);
+  }, [plantId, month, plantTimezone]);
 
   // 2.b) Recargar calendario tras crear/editar/borrar
   async function reloadCalendar() {
@@ -1974,6 +2010,7 @@ function CalendarTab({
               .from("shift_templates")
               .select("id, code, name, is_active, org_id")
               .eq("org_id", orgId)
+              .eq("plant_id", plantId)
               .eq("is_active", true)
               .order("starts_at", { ascending: true }),
             sb
@@ -2070,13 +2107,13 @@ function CalendarTab({
     [plants, plantId]
   );
 
-  // ⚙️ fmtTime: sin Date(), solo lee HH:mm del string ISO
-  function fmtTime(s: string) {
-    if (!s) return "—";
-    const match = s.match(/T(\d{2}:\d{2})/);
-    if (match) return match[1]; // HH:mm
-    if (s.length >= 16) return s.slice(11, 16); // fallback
-    return s;
+  function fmtTime(value: string, inst: CalendarInstance) {
+    return formatPlantClock(value, inst.timezone ?? "UTC");
+  }
+
+  function overnightLabel(inst: CalendarInstance) {
+    const zone = inst.timezone ?? "UTC";
+    return plantCalendarDate(inst.starts_at, zone) !== plantCalendarDate(inst.ends_at, zone) ? " (+1d)" : "";
   }
 
   function resetNewTurnForm() {
@@ -2100,6 +2137,7 @@ function CalendarTab({
   // Acciones API: crear / editar / borrar
   async function handleAddShift() {
     if (!selectedDate || !plantId) return;
+    if (!plantTimezone) { setModalMsg("Configura la zona horaria de la planta antes de crear turnos."); return; }
     if (!newTemplateId) {
       setModalMsg("Selecciona una plantilla para el nuevo turno.");
       return;
@@ -2252,6 +2290,22 @@ function CalendarTab({
           )}
         </Field>
 
+        {plantId && (
+          <Field label="Zona horaria de la planta">
+            {plantTimezone ? <div className="text-sm text-slate-200">{plantTimezone}</div> : (
+              <div className="flex flex-col gap-1">
+                <div className="flex gap-2">
+                  <input className="input" placeholder="Europe/Madrid" value={timezoneInput}
+                    disabled={timezoneSaving} onChange={(e) => setTimezoneInput(e.target.value)} />
+                  <button type="button" className="btn" disabled={timezoneSaving || !timezoneInput.trim()}
+                    onClick={saveInitialTimezone}>Guardar</button>
+                </div>
+                <span className="text-xs text-slate-500">Sin zona configurada no se pueden crear turnos. Ej.: America/Panama.</span>
+                {timezoneError && <span className="text-xs text-red-400">{timezoneError}</span>}
+              </div>
+            )}
+          </Field>
+        )}
         <Field label="Plantillas detectadas en el mes">
           <div className="flex gap-2 flex-wrap">
             {templateSummary.length ? (
@@ -2333,8 +2387,8 @@ function CalendarTab({
                               {code}
                             </span>
                             <span className="truncate text-slate-300">
-                              {fmtTime(inst.starts_at)}–
-                              {fmtTime(inst.ends_at)}
+                              {fmtTime(inst.starts_at, inst)}–
+                              {fmtTime(inst.ends_at, inst)}{overnightLabel(inst)}
                             </span>
                             {inst.line_count > 0 && (
                               <span className="text-[9px] text-emerald-400 shrink-0">
@@ -2362,9 +2416,7 @@ function CalendarTab({
       {/* Modal de detalle (siempre que haya fecha seleccionada, aunque no haya turnos) */}
       {selectedDate && (
         <Modal
-          title={`Turnos del ${new Date(
-            selectedDate
-          ).toLocaleDateString("es-ES")}`}
+          title={`Turnos del ${formatCalendarDate(selectedDate)}`}
           onClose={() => {
             setSelectedDate(null);
             setModalMsg("");
@@ -2394,8 +2446,9 @@ function CalendarTab({
                           {inst.template_name ?? "(sin nombre)"}
                         </div>
                         <div className="text-xs text-slate-400">
-                          Horario: {fmtTime(inst.starts_at)} –{" "}
-                          {fmtTime(inst.ends_at)}
+                          Horario: {formatPlantDateTime(inst.starts_at, inst.timezone)} –{" "}
+                          {formatPlantDateTime(inst.ends_at, inst.timezone)} · {inst.timezone ?? "UTC (sin zona configurada)"}
+                          {inst.time_basis !== "plant_local" && " · Histórico conservado"}
                         </div>
                         <div className="text-xs text-slate-400">
                           Ámbito:{" "}
@@ -2553,7 +2606,7 @@ function CalendarTab({
                   type="button"
                   className="px-3 py-1.5 text-xs rounded-md bg-sky-600 text-white hover:bg-sky-500 disabled:opacity-60"
                   onClick={handleAddShift}
-                  disabled={modalSaving}
+                  disabled={modalSaving || !plantTimezone}
                 >
                   Añadir turno
                 </button>

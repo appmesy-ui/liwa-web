@@ -4,6 +4,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+import { formatPlantDateTime } from "@/lib/plant-time";
 
 /* ===== Tipos que casan con /api/reporting/turno-paros ===== */
 
@@ -38,12 +39,13 @@ type ParosResponse = {
   filters?: {
     from: string;
     to: string;
+    timezone: string;
   };
   rows?: ParoRow[];
   summary?: ParosSummary;
 };
 
-type Plant = { id: string; name: string };
+type Plant = { id: string; name: string; timezone: string | null };
 
 /* ================= Página ================= */
 
@@ -66,6 +68,7 @@ export default function TurnoParosReportPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasTried, setHasTried] = useState(false);
+  const [reportTimezone, setReportTimezone] = useState<string | null>(null);
 
   /* ========== 1) Cargar planta actual (solo para mostrar nombre) ========== */
 
@@ -100,7 +103,7 @@ export default function TurnoParosReportPage() {
         const { data: plants, error: errPlants } = await sb
           .schema("liwa")
           .from("plants")
-          .select("id, name")
+          .select("id, name, timezone")
           .eq("org_id", orgId)
           .order("name");
 
@@ -115,6 +118,7 @@ export default function TurnoParosReportPage() {
         const currentPlant: Plant = {
           id: firstPlant.id as string,
           name: (firstPlant.name as string) ?? "Planta",
+          timezone: (firstPlant.timezone as string | null) ?? null,
         };
 
         if (!mounted) return;
@@ -146,8 +150,10 @@ export default function TurnoParosReportPage() {
     setError(null);
     setRows([]);
     setSummary(null);
+    setReportTimezone(null);
 
     try {
+      if (!plant) throw new Error("Selecciona una planta.");
       if (!fromDate || !toDate) {
         throw new Error("Debes seleccionar rango de fechas (desde y hasta).");
       }
@@ -155,6 +161,7 @@ export default function TurnoParosReportPage() {
       const params = new URLSearchParams();
       params.set("from", fromDate);
       params.set("to", toDate);
+      params.set("plantId", plant.id);
 
       setLoading(true);
 
@@ -163,17 +170,12 @@ export default function TurnoParosReportPage() {
         { method: "GET" }
       );
 
-      if (!res.ok) {
-        throw new Error(
-          `No se pudo cargar el informe de paros (HTTP ${res.status}).`
-        );
-      }
-
       const json = (await res.json()) as ParosResponse;
-      if (!json.ok) {
+      if (!res.ok || !json.ok) {
         throw new Error(json.error || "No se encontraron paros en ese rango.");
       }
 
+      setReportTimezone(json.filters?.timezone ?? plant.timezone);
       setRows(json.rows ?? []);
       setSummary(json.summary ?? null);
     } catch (err: any) {
@@ -197,6 +199,7 @@ export default function TurnoParosReportPage() {
     const header = [
       "id",
       "plant_id",
+      "plant_timezone",
       "line_code",
       "machine_code",
       "machine_name",
@@ -215,6 +218,7 @@ export default function TurnoParosReportPage() {
       [
         r.id,
         r.plant_id ?? "",
+        reportTimezone ?? plant?.timezone ?? "",
         r.line_code ?? "",
         r.machine_code ?? "",
         r.machine_name ?? "",
@@ -263,16 +267,7 @@ export default function TurnoParosReportPage() {
   }
 
   function formatDateTime(value?: string | null) {
-    if (!value) return "--";
-    const d = new Date(value);
-    if (isNaN(d.getTime())) return value;
-    return d.toLocaleString("es-ES", {
-      year: "2-digit",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return formatPlantDateTime(value, reportTimezone ?? plant?.timezone);
   }
 
   function formatPlanned(is_planned: boolean | null) {
@@ -332,12 +327,13 @@ export default function TurnoParosReportPage() {
               <span className="inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
                 {plantLabel}
               </span>
+              <span className="ml-2">Hora: {plant?.timezone ?? "zona pendiente"}</span>
             </div>
           </div>
 
           <p className="text-xs text-slate-500">
-            Selecciona un rango de fechas. El informe traerá todos los eventos de
-            paro registrados en ese periodo. Más adelante podemos añadir filtros
+            Selecciona un rango de fechas locales de la planta. El informe incluye los
+            eventos cuyo inicio cae dentro de ese periodo. Más adelante podemos añadir filtros
             por línea, máquina o niveles N1–N3, pero para el MVP nos centramos en
             el dataset crudo listo para Excel.
           </p>
