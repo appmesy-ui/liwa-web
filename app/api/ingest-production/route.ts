@@ -50,6 +50,10 @@ export async function POST(req: NextRequest) {
     const results: any[] = [];
 
     for (const item of items) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        results.push({ ok: false, error: "Invalid item" });
+        continue;
+      }
       const {
         org_id,
         plant_id,
@@ -63,6 +67,12 @@ export async function POST(req: NextRequest) {
 
       if (!org_id || !plant_id || !machine_code || !window_start || !window_end) {
         results.push({ ok: false, error: "Missing required fields", machine_code });
+        continue;
+      }
+
+      if (typeof status !== "string" || !status.trim() ||
+          ![good_units_inc, scrap_units_inc].every((n) => Number.isInteger(n) && n >= 0 && n <= 2147483647)) {
+        results.push({ ok: false, error: "Invalid status or unit increments", machine_code });
         continue;
       }
 
@@ -123,6 +133,66 @@ export async function POST(req: NextRequest) {
       const shiftRow =
         shiftsPlant && shiftsPlant.length > 0 ? shiftsPlant[0] : null;
       shiftId = shiftRow ? (shiftRow.shift_instance_id as string) : null;
+
+      if (!shiftId) {
+        results.push({ ok: false, error: "No shift for production window", machine_code });
+        continue;
+      }
+
+      const row = {
+        org_id,
+        plant_id,
+        shift_instance_id: shiftId,
+        line_id: machine.line_id,
+        machine_id: machine.id,
+        ts_start: startIso,
+        ts_end: endIso,
+        good_units: good_units_inc,
+        scrap_units: scrap_units_inc,
+        planned_time_s: Math.round(durSec),
+        run_time_s: status.toLowerCase() === "run" ? Math.round(durSec) : 0,
+        ideal_cycle_s: machine.ideal_cycle_s,
+        notes: "ingested from Gateway",
+      };
+
+      // A database unique key protects concurrent retries, not just sequential ones.
+      // Never update counts on conflict: increments belong to the original window.
+      const { data: insertedRows, error: errIns } = await supabase.from("production")
+        .upsert(row, {
+          onConflict: "org_id,plant_id,machine_id,ts_start,ts_end",
+          ignoreDuplicates: true,
+        })
+        .select("id");
+      if (errIns) {
+        results.push({ ok: false, error: "Error saving production", machine_code });
+        console.warn("[ingest-production] write failed:", errIns.code);
+        continue;
+      }
+
+      if (!insertedRows?.length) {
+        const { data: existing, error: errExisting } = await supabase.from("production")
+          .select("shift_instance_id,good_units,scrap_units,planned_time_s,run_time_s")
+          .eq("org_id", org_id)
+          .eq("plant_id", plant_id)
+          .eq("machine_id", machine.id)
+          .eq("ts_start", startIso)
+          .eq("ts_end", endIso)
+          .maybeSingle();
+        if (errExisting || !existing) {
+          results.push({ ok: false, error: "Unable to verify existing production", machine_code });
+          continue;
+        }
+        const sameCounts = existing.good_units === row.good_units &&
+          existing.scrap_units === row.scrap_units &&
+          existing.planned_time_s === row.planned_time_s &&
+          existing.run_time_s === row.run_time_s;
+        if (!sameCounts) {
+          results.push({ ok: false, conflict: true, error: "Window already recorded with different values", machine_code });
+          continue;
+        }
+        results.push({ ok: true, duplicate: true, inserted: false, machine_code, shift_instance_id: existing.shift_instance_id, dur_sec: durSec });
+        continue;
+      }
 
       // ── Gap fill (nivel línea) ────────────────────────────────────────────
       // Si ninguna máquina de la línea ha producido desde el inicio del turno
@@ -185,36 +255,15 @@ export async function POST(req: NextRequest) {
       }
       // ── Fin gap fill ──────────────────────────────────────────────────────
 
-      const row: any = {
-        org_id,
-        plant_id,
-        shift_instance_id: shiftId,
-        line_id: machine.line_id,
-        machine_id: machine.id,
-        ts_start: startIso,
-        ts_end: endIso,
-        good_units: good_units_inc,
-        scrap_units: scrap_units_inc,
-        planned_time_s: Math.round(durSec),
-        run_time_s: status.toLowerCase() === "run" ? Math.round(durSec) : 0,
-        ideal_cycle_s: machine.ideal_cycle_s,
-        notes: "ingested from Gateway",
-      };
-
-      const { error: errIns } = await supabase.from("production").insert(row);
-
-      if (errIns) {
-        results.push({ ok: false, error: errIns.message, machine_code });
-        continue;
-      }
-
-      results.push({ ok: true, machine_code, shift_instance_id: shiftId, dur_sec: durSec });
+      results.push({ ok: true, duplicate: false, inserted: true, machine_code, shift_instance_id: shiftId, dur_sec: durSec });
     }
 
-    const inserted = results.filter((r) => r.ok).length;
+    const inserted = results.filter((r) => r.inserted === true).length;
+    const duplicates = results.filter((r) => r.duplicate === true).length;
+    const conflicts = results.filter((r) => r.conflict === true).length;
 
     return NextResponse.json(
-      { ok: inserted > 0, inserted, details: results },
+      { ok: inserted + duplicates > 0, inserted, duplicates, conflicts, details: results },
       { headers: corsHeaders }
     );
   } catch (err: any) {
