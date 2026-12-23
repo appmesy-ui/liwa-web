@@ -48,7 +48,7 @@ export default async function RootLayout({
     <html lang="es" className="h-full bg-slate-950">
       <body className="min-h-screen h-full bg-slate-950 text-slate-100 antialiased">
         {session ? <AppHeader /> : null}
-        <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+        <div className="liwa-shell-content">{children}</div>
       </body>
     </html>
   );

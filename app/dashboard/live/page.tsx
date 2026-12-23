@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import LiveKpiCard from "@/components/LiveKpiCard";
+import KpiMetric, { MetricTrack } from "@/components/KpiMetric";
 import { formatPlantDateTime } from "@/lib/plant-time";
 
 /* ===== Config máquinas para tarjetas MQTT ===== */
@@ -161,255 +162,80 @@ export default function LiveDashboardPage() {
       ? windowInfo.elapsed_sec / windowInfo.shift_total_sec
       : null;
 
+
+  const initialLoading = loading && !data;
+  const statusText = err ? "Error de actualización" : initialLoading ? "Cargando…" : activeShift ? "Turno activo" : "Sin turno activo";
   return (
-    <main className="liwa-page px-5 py-6 md:px-8 md:py-8 space-y-6">
-      <header className="mb-2 space-y-1">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="relative flex h-4 w-4"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-50" /><span className="relative inline-flex h-4 w-4 rounded-full bg-cyan-400 shadow-[0_0_18px_rgba(34,211,238,.9)]" /></span>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-100">Live · Turno actual</h1>
-          <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-2.5 py-1 text-[10px] font-bold tracking-wider text-cyan-300">EN VIVO</span>
+    <main className="ui-page">
+      <header className="flex items-end justify-between flex-wrap gap-4">
+        <div>
+          <div className="ui-muted text-sm mb-1">{plantInfo?.plant_name || "Operaciones"}</div>
+          <h1>Live</h1>
+          <p className="ui-muted text-sm mt-2">Producción y OEE del turno actual</p>
         </div>
-        <p className="text-sm text-slate-300">
-          KPIs en curso del turno activo (A, P, Q, OEE) calculados desde el
-          inicio del turno hasta el momento actual, sin esperar al cierre del día.
-        </p>
+        <div className="flex flex-col items-start sm:items-end gap-1">
+          <span className={"ui-badge " + (err ? "ui-danger" : activeShift ? "ui-positive" : "ui-muted")}>
+            <span className="ui-badge-dot" />{statusText}
+          </span>
+          <span className="ui-muted text-xs">{loading && data ? "Actualizando…" : plantInfo?.now ? "Actualizado: " + formatPlantDateTime(plantInfo.now, plantInfo.timezone) : "Consulta cada 30 s"}</span>
+        </div>
       </header>
 
-      {err && (
-        <div className="mb-2 rounded-xl border border-rose-400/30 bg-rose-400/10 px-4 py-3 text-rose-200 text-sm">
-          {err}
+      {err && <div role="alert" className="ui-error">{err}</div>}
+
+      <section className="ui-panel ui-pad">
+        <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+          <h2>Turno en curso</h2>
+          {plantInfo?.timezone && <span className="ui-muted text-xs">{plantInfo.timezone}</span>}
         </div>
-      )}
-
-      {/* Info de turno activo */}
-      <section className="liwa-panel p-4 md:p-5">
-        <h2 className="text-lg font-semibold tracking-tight text-slate-100 mb-3">
-          Turno en curso{plantInfo?.plant_name ? ` · ${plantInfo.plant_name}` : ""}
-        </h2>
-
-        {!activeShift && !loading && (
-          <div className="text-sm text-slate-300">
-            No hay ningún turno activo en este momento.
+        {activeShift && windowInfo ? (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div><p className="ui-muted text-xs mb-1">Fecha de turno</p><p className="font-semibold">{activeShift.shift_date ?? "—"}</p></div>
+            <div><p className="ui-muted text-xs mb-1">Horario de planta</p><p className="text-sm font-medium">{formatPlantDateTime(activeShift.starts_at, plantInfo?.timezone)} – {formatPlantDateTime(activeShift.ends_at, plantInfo?.timezone)}</p></div>
+            <div><p className="ui-muted text-xs mb-1">Tiempo transcurrido</p><p className="font-semibold tabular-nums">{fmtHMS(windowInfo.elapsed_sec)} <span className="ui-muted text-sm font-normal">/ {fmtHMS(windowInfo.shift_total_sec)}</span></p></div>
+            <div><div className="flex justify-between gap-2 mb-2"><p className="ui-muted text-xs">Progreso del turno</p><p className="font-semibold text-sm tabular-nums">{pct(progressPct)}</p></div><MetricTrack value={progressPct} label="Progreso del turno" /></div>
           </div>
-        )}
-
-        {activeShift && windowInfo && (
-          <div className="grid gap-3 md:grid-cols-4 text-sm text-slate-200">
-            <div>
-              <div className="text-xs text-slate-400">Fecha de turno</div>
-              <div className="font-medium">
-                {activeShift.shift_date ?? "—"}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-400">Inicio / Fin · {plantInfo?.timezone ?? "UTC"}</div>
-              <div className="font-medium">
-                {formatPlantDateTime(activeShift.starts_at, plantInfo?.timezone)} →{" "}
-                {formatPlantDateTime(activeShift.ends_at, plantInfo?.timezone)}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-400">Tiempo transcurrido</div>
-              <div className="font-medium">
-                {fmtHMS(windowInfo.elapsed_sec)} de{" "}
-                {fmtHMS(windowInfo.shift_total_sec)}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-400">Progreso turno</div>
-              <div className="font-medium">
-                {pct(progressPct, 1)}
-              </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-950/70 ring-1 ring-white/[0.06]">
-                <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-500 transition-[width] duration-500" style={{ width: `${Math.max(0, Math.min(100, (progressPct ?? 0) * 100))}%` }} />
-              </div>
-            </div>
-          </div>
-        )}
+        ) : <p className="ui-muted text-sm">{initialLoading ? "Consultando turno activo…" : err ? "No se pudo consultar el turno." : "No hay ningún turno activo en este momento."}</p>}
       </section>
 
-      {/* KPIs agregados live */}
-      <section className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card
-          title="Availability (A) · live"
-          valueNum={resumen.aAvg}
-          value={loading ? "…" : pct(resumen.aAvg)}
-          hint="Disponibilidad del turno hasta ahora"
-        />
-        <Card
-          title="Performance (P) · live"
-          valueNum={resumen.pAvg}
-          value={loading ? "…" : pct(resumen.pAvg)}
-          hint="Velocidad vs ciclo ideal en el turno"
-        />
-        <Card
-          title="Quality (Q) · live"
-          valueNum={resumen.qAvg}
-          value={loading ? "…" : pct(resumen.qAvg)}
-          hint="Calidad del turno hasta ahora"
-        />
-        <Card
-          title="OEE · live"
-          valueNum={resumen.oAvg}
-          value={loading ? "…" : pct(resumen.oAvg)}
-          hint="A × P × Q sobre el turno en curso"
-        />
+      <section className="ui-stat-grid" aria-label="Indicadores del turno" aria-busy={loading}>
+        <KpiMetric label="OEE" value={resumen.oAvg} loading={initialLoading} primary />
+        <KpiMetric label="Disponibilidad" value={resumen.aAvg} loading={initialLoading} />
+        <KpiMetric label="Rendimiento" value={resumen.pAvg} loading={initialLoading} />
+        <KpiMetric label="Calidad" value={resumen.qAvg} loading={initialLoading} />
       </section>
 
-      {/* Tabla por línea */}
-      <section className="liwa-panel p-4 md:p-5">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold tracking-tight text-slate-100">
-            Líneas en el turno actual
-          </h2>
-          {loading && (
-            <span className="text-xs text-slate-400">Actualizando…</span>
-          )}
+      <section className="ui-panel">
+        <div className="ui-panel-head">
+          <h2>Líneas en el turno actual</h2>
+          <span className="ui-muted text-xs">{rows.length} líneas</span>
         </div>
-
-        <div className="liwa-table">
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead className="bg-slate-950/60 text-slate-300">
-                <tr>
-                  <th className="text-left px-3 py-2">Línea</th>
-                  <th className="text-right px-3 py-2">A (live)</th>
-                  <th className="text-right px-3 py-2">P (live)</th>
-                  <th className="text-right px-3 py-2">Q (live)</th>
-                  <th className="text-right px-3 py-2">OEE (live)</th>
-                  <th className="text-right px-3 py-2">Tiempo planificado</th>
-                  <th className="text-right px-3 py-2">Buenas</th>
-                  <th className="text-right px-3 py-2">Scrap</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading && (
-                  <tr>
-                    <td
-                      colSpan={8}
-                      className="px-3 py-4 text-slate-400"
-                    >
-                      Cargando…
-                    </td>
-                  </tr>
-                )}
-                {!loading && (!rows || rows.length === 0) && (
-                  <tr>
-                    <td
-                      colSpan={8}
-                      className="px-3 py-4 text-slate-400"
-                    >
-                      Sin datos de producción todavía en el turno actual.
-                    </td>
-                  </tr>
-                )}
-                {!loading &&
-                  rows &&
-                  rows.map((r) => (
-                    <tr
-                      key={r.line_code}
-                      className="border-t border-white/10 hover:bg-white/[0.03]"
-                    >
-                      <td className="px-3 py-2 font-medium text-slate-100">
-                        {r.line_code}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {pct(r.availability)}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {pct(r.performance)}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {pct(r.quality)}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {pct(r.oee)}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {fmtHMS(r.planned_runtime_sec)}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {nf.format(r.units_good)}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
-                        {nf.format(r.units_scrap)}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="ui-table-wrap">
+          <table className="ui-table-modern">
+            <thead><tr>
+              <th scope="col">Línea</th><th scope="col">Disponibilidad</th><th scope="col">Rendimiento</th>
+              <th scope="col">Calidad</th><th scope="col">OEE</th><th scope="col">Tiempo planificado</th>
+              <th scope="col">Buenas</th><th scope="col">Rechazadas</th>
+            </tr></thead>
+            <tbody>
+              {initialLoading || !rows.length ? <tr><td className="ui-empty" colSpan={8}>{initialLoading ? "Cargando producción…" : err ? "No se pudo consultar la producción." : "Sin datos de producción en el turno actual."}</td></tr> :
+                rows.map((r) => <tr key={r.line_code}>
+                  <td className="font-semibold">{r.line_code}</td>
+                  <td>{pct(r.availability)}</td><td>{pct(r.performance)}</td><td>{pct(r.quality)}</td>
+                  <td className="font-semibold">{pct(r.oee)}</td><td>{fmtHMS(r.planned_runtime_sec)}</td>
+                  <td>{nf.format(r.units_good)}</td><td>{nf.format(r.units_scrap)}</td>
+                </tr>)}
+            </tbody>
+          </table>
         </div>
       </section>
 
-      {/* Máquinas en tiempo (casi) real via MQTT */}
-      <section className="liwa-panel p-4 md:p-5">
-        <h2 className="text-lg font-semibold tracking-tight text-slate-100 mb-3">
-          Máquinas · telemetría en vivo
-        </h2>
-
-        <p className="text-xs text-slate-400 mb-3">
-          Vista rápida de estado y velocidad por máquina (MQTT). No afecta al
-          cálculo de KPIs; sirve como monitor de línea.
-        </p>
-
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {MACHINES.map((code) => (
-            <LiveKpiCard
-              key={code}
-              title={code}
-              orgPlantFilter="tecno/demo"
-              machineId={code}
-            />
-          ))}
-
-          {MACHINES.length === 0 && (
-            <div className="text-sm text-slate-400">
-              No hay máquinas configuradas.
-            </div>
-          )}
+      <section>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div><h2>Telemetría del simulador</h2><p className="ui-muted text-xs mt-1">MQTT · tecno/demo · independiente del cálculo de KPIs</p></div>
         </div>
+        <div className="ui-telemetry-grid">{MACHINES.map(code => <LiveKpiCard key={code} title={code} orgPlantFilter="tecno/demo" machineId={code} />)}</div>
       </section>
     </main>
   );
 }
-
-/* ===== UI bits ===== */
-function Card({
-  title,
-  value,
-  valueNum,
-  hint,
-}: {
-  title: string;
-  value: string;
-  valueNum?: number | null;
-  hint?: string;
-}) {
-  const normalized = Math.max(0, Math.min(1, Number(valueNum) || 0));
-  const percent = normalized * 100;
-  const gradient = percent < 60
-    ? "linear-gradient(90deg,#fb7185,#ef4444)"
-    : percent < 75
-      ? "linear-gradient(90deg,#fb923c,#f59e0b)"
-      : percent < 85
-        ? "linear-gradient(90deg,#facc15,#eab308)"
-        : percent < 95
-          ? "linear-gradient(90deg,#22d3ee,#0ea5e9)"
-          : "linear-gradient(90deg,#2dd4bf,#22c55e)";
-  return (
-    <div className="liwa-card p-5">
-      <div className="text-slate-200/90 text-sm">{title}</div>
-      <div className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">
-        {value}
-      </div>
-      <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-slate-950/70 p-[2px] ring-1 ring-white/[0.06]" role="progressbar" aria-label={`${title}: ${value}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
-        <div className="h-full rounded-full transition-[width,background-color] duration-500" style={{ width: `${percent}%`, background: gradient }} />
-      </div>
-      {hint ? (
-        <div className="mt-1 text-xs text-slate-400">{hint}</div>
-      ) : null}
-    </div>
-  );
-}
-

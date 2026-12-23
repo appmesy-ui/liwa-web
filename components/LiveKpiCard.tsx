@@ -26,90 +26,38 @@ export default function LiveKpiCard({
     candidates[0] ??
     undefined;
 
-  return (
-    <div className="rounded-2xl border border-neutral-800 p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <div className="text-sm font-semibold">{title}</div>
-        <div className="text-xs opacity-70">
-          {status === "connected"
-            ? "✅ conectado"
-            : status === "connecting"
-            ? "🟡 conectando…"
-            : status === "error"
-            ? "❌ error"
-            : "—"}
-        </div>
-      </div>
 
+  const connection = status === "connected" ? "MQTT conectado" : status === "connecting" ? "Conectando…" : status === "error" ? "Error MQTT" : "MQTT sin conexión";
+  return (
+    <div className="ui-panel ui-pad flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h3 className="font-semibold text-base">{title}</h3>
+        <span className={"ui-badge " + (status === "connected" ? "ui-positive" : status === "error" ? "ui-danger" : "ui-muted")}>
+          <span className="ui-badge-dot" />{connection}
+        </span>
+      </div>
       {row ? (
         <>
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-xs opacity-70">
-                {row.org} / {row.plant}
-              </div>
-              <div className="text-lg font-mono font-semibold">
-                {row.machine}
-              </div>
-            </div>
-            <StatusBadge status={row.status} />
+          <div className="flex items-center justify-between gap-2">
+            <div className="ui-muted text-xs">{row.org} / {row.plant}</div>
+            <span className="ui-badge">Último estado: {row.status === "RUN" ? "En marcha" : row.status === "STOP" ? "Parada" : row.status || "—"}</span>
           </div>
-
-          <div className="grid grid-cols-3 gap-3 text-sm">
-            <Stat label="Velocidad" value={numOrDash(row.speed_u_min)} suffix="u/min" />
-            <Stat label="Producidas" value={numOrDash(row.out_count)} />
-            <Stat label="Scrap" value={numOrDash(row.scrap_count)} />
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="col-span-2"><div className="ui-muted text-xs">Velocidad</div><div className="text-2xl font-semibold tabular-nums">{numOrDash(row.speed_u_min)} <span className="text-xs font-normal ui-muted">u/min</span></div></div>
+            <div><div className="ui-muted text-xs">Producidas</div><div className="font-semibold tabular-nums">{numOrDash(row.out_count)}</div></div>
+            <div><div className="ui-muted text-xs">Rechazadas</div><div className="font-semibold tabular-nums">{numOrDash(row.scrap_count)}</div></div>
           </div>
-
-          <div className="text-[11px] opacity-70">Último: {fmtTs(row.ts)}</div>
+          <p className="ui-muted text-xs">Último mensaje: {fmtTs(row.ts)} (hora local)</p>
         </>
-      ) : (
-        <div className="text-sm opacity-70">Sin datos aún…</div>
-      )}
-    </div>
-  );
-}
-
-function StatusBadge({ status }: { status?: string }) {
-  const badge =
-    status === "RUN"
-      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-      : status === "STOP"
-      ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
-      : "bg-slate-500/20 text-slate-300 border-slate-500/40";
-  return (
-    <div className={`text-xs px-2 py-1 rounded-full border ${badge}`}>
-      {status ?? "—"}
-    </div>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  suffix,
-}: {
-  label: string;
-  value: string;
-  suffix?: string;
-}) {
-  return (
-    <div className="rounded-xl border border-neutral-800 p-3">
-      <div className="text-xs opacity-70">{label}</div>
-      <div className="text-lg font-semibold">
-        {value} {suffix ?? ""}
-      </div>
+      ) : <div className="ui-muted text-sm py-4">Sin mensajes recibidos.</div>}
     </div>
   );
 }
 
 function numOrDash(n?: number) {
-  return typeof n === "number" ? String(n) : "—";
+  return typeof n === "number" && Number.isFinite(n) ? new Intl.NumberFormat("es-ES").format(n) : "—";
 }
 function fmtTs(ts: string) {
-  try {
-    return new Date(ts).toLocaleString();
-  } catch {
-    return ts;
-  }
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? ts : d.toLocaleString("es-ES");
 }

@@ -1,23 +1,12 @@
-// app/dashboard/page.tsx
 "use client";
 
-import { useEffect, useMemo, useState, ReactNode } from "react";
-import Image from "next/image";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
-import {
-  AlertTriangle,
-  ArrowRight,
-  BarChart3,
-  CalendarClock,
-  Gauge,
-  ShieldCheck,
-} from "lucide-react";
+import { AlertTriangle, ArrowRight, BarChart3 } from "lucide-react";
+import KpiMetric from "@/components/KpiMetric";
 
-/* =========================
-   Tipos
-========================= */
 type KpiRow = {
   line_code: string | null;
   planned_runtime_sec: number | null;
@@ -36,336 +25,22 @@ type KpisResponse = {
   error?: string;
 };
 
-/* =========================
-   Helpers
-========================= */
+
 const clamp01 = (n?: number | null) =>
   Math.max(0, Math.min(1, Number.isFinite(n as number) ? (n as number) : 0));
-
-const pct = (n?: number | null) => `${(clamp01(n) * 100).toFixed(1)}%`;
-
-const getKpiLevel = (value?: number | null) => {
-  const percent = clamp01(value) * 100;
-  if (percent < 60) return { label: "Crítico", gradient: "linear-gradient(90deg,#fb7185,#ef4444)", glow: "rgba(244,63,94,.38)" };
-  if (percent < 75) return { label: "Atención", gradient: "linear-gradient(90deg,#fb923c,#f59e0b)", glow: "rgba(245,158,11,.34)" };
-  if (percent < 85) return { label: "En mejora", gradient: "linear-gradient(90deg,#facc15,#eab308)", glow: "rgba(234,179,8,.3)" };
-  if (percent < 95) return { label: "Objetivo", gradient: "linear-gradient(90deg,#22d3ee,#0ea5e9)", glow: "rgba(34,211,238,.34)" };
-  return { label: "Óptimo", gradient: "linear-gradient(90deg,#2dd4bf,#22c55e)", glow: "rgba(45,212,191,.34)" };
-};
-
+const pct = (n?: number | null) => n == null ? "—" : (clamp01(n) * 100).toFixed(1) + "%";
 const dtf = new Intl.DateTimeFormat("es-ES", {
-  timeZone: "UTC",
-  year: "2-digit",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
+  timeZone: "UTC", year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
 });
 
-/* =========================
-   Sparkline
-========================= */
-function Sparkline({
-  values,
-  width = 120,
-  height = 24,
-}: {
-  values: number[];
-  width?: number;
-  height?: number;
-}) {
-  if (!values || values.length === 0) {
-    return <svg width={width} height={height} aria-label="sparkline" />;
-  }
-
-  const v = values.map((x) =>
-    clamp01(Number(x) > 1 ? Number(x) / 100 : Number(x))
-  );
-  const n = v.length;
-  const pad = 1.5;
-  const w = width - pad * 2;
-  const h = height - pad * 2;
-  const max = Math.max(...v);
-  const min = Math.min(...v);
-  const range = Math.max(0.0001, max - min);
-  const stepX = n > 1 ? w / (n - 1) : 0;
-
-  const pts = v.map(
-    (val, i) =>
-      [pad + i * stepX, pad + (1 - (range ? (val - min) / range : 0)) * h] as const
-  );
-  const d = pts
-    .map((p, i) => (i === 0 ? `M ${p[0]} ${p[1]}` : `L ${p[0]} ${p[1]}`))
-    .join(" ");
-
-  const last = v[n - 1] ?? 0;
-  const color = last < 0.75 ? "#f43f5e" : last < 0.85 ? "#f59e0b" : "#10b981";
-
-  return (
-    <svg
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      aria-label="sparkline"
-    >
-      <defs>
-        <linearGradient id="sparkGrad" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.95" />
-          <stop offset="50%" stopColor="#22c55e" stopOpacity="0.95" />
-          <stop offset="100%" stopColor="#eab308" stopOpacity="0.95" />
-        </linearGradient>
-      </defs>
-      <path
-        d={d}
-        fill="none"
-        stroke="url(#sparkGrad)"
-        strokeWidth={2.2}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <circle
-        cx={pts[pts.length - 1][0]}
-        cy={pts[pts.length - 1][1]}
-        r="2.6"
-        fill={color}
-      />
-    </svg>
-  );
+function Sparkline({ values }: { values: number[] }) {
+  if (values.length < 2) return <span className="ui-muted text-xs">—</span>;
+  const points = values.map((value, i) => (2 + 96 * i / (values.length - 1)) + "," + (26 - 24 * clamp01(value))).join(" ");
+  return <svg viewBox="0 0 100 28" width="100" height="28" role="img" aria-label="Evolución del OEE">
+    <polyline points={points} fill="none" stroke="var(--ui-accent)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+  </svg>;
 }
 
-/* =========================
-   Tarjeta móvil por línea
-========================= */
-function LineCardMobile({
-  code,
-  a,
-  p,
-  q,
-  oee,
-  serie,
-}: {
-  code: string;
-  a: number;
-  p: number;
-  q: number;
-  oee: number;
-  serie: number[];
-}) {
-  const last = serie?.length ? serie[serie.length - 1] : oee;
-  const color =
-    last < 0.75
-      ? "bg-rose-400/20 text-rose-200"
-      : last < 0.85
-      ? "bg-amber-400/20 text-amber-200"
-      : "bg-emerald-400/20 text-emerald-200";
-
-  return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4 flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold">{code}</span>
-          <span className={`text-[11px] px-2 py-0.5 rounded-full ${color}`}>
-            {pct(oee)}
-          </span>
-        </div>
-        <div className="text-xs text-slate-400">
-          A {pct(a)} · P {pct(p)} · Q {pct(q)}
-        </div>
-      </div>
-      <div className="flex items-center justify-between gap-3">
-        <div className="grow">
-          <Sparkline values={serie} width={180} height={36} />
-        </div>
-        <div className="shrink-0 text-right">
-          <div className="text-[11px] text-slate-400">OEE</div>
-          <div className="text-lg font-semibold">{pct(oee)}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* =========================
-   KPI Card (A, P, Q) + Link
-========================= */
-function KpiCard({
-  title,
-  valueNum,
-  value,
-  subtitle,
-  icon,
-}: {
-  title: string;
-  valueNum?: number | null;
-  value: string;
-  subtitle?: string;
-  icon?: ReactNode;
-}) {
-  const v = clamp01(valueNum ?? 0);
-  const level = getKpiLevel(v);
-  return (
-    <div
-      className={[
-        "h-full rounded-2xl border p-5 backdrop-blur",
-        "bg-gradient-to-br from-slate-800/90 to-slate-900/75 border-cyan-300/10",
-        "transition duration-300 group-hover:-translate-y-0.5 group-hover:border-cyan-300/35",
-        "group-hover:shadow-[0_18px_45px_-24px_rgba(34,211,238,.55)]",
-        "focus-within:border-cyan-300/50 focus-within:ring-1 focus-within:ring-inset focus-within:ring-cyan-300/30",
-      ].join(" ")}
-    >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5 text-slate-100 text-sm font-medium">
-          <span className="grid h-9 w-9 place-items-center rounded-xl border border-cyan-300/10 bg-cyan-300/[0.07] text-cyan-300">{icon}</span>
-          {title}
-        </div>
-        {subtitle ? (
-          <div className="text-[11px] px-2 py-1 rounded-lg border border-white/10 text-slate-300/80">
-            {subtitle}
-          </div>
-        ) : (
-          <span />
-        )}
-      </div>
-      <div className="mt-5 text-4xl font-semibold tracking-tight text-white">{value}</div>
-      <div
-        className="mt-5 h-2.5 w-full overflow-hidden rounded-full bg-slate-950/70 p-[2px] ring-1 ring-white/[0.06]"
-        role="progressbar"
-        aria-label={`${title}: ${value}`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(v * 100)}
-      >
-        <div
-          className="h-full rounded-full transition-[width,background-color,box-shadow] duration-500 ease-out"
-          style={{
-            width: `${v * 100}%`,
-            background: level.gradient,
-            boxShadow: `0 0 16px ${level.glow}`,
-          }}
-        />
-      </div>
-      <div className="mt-3 flex items-center justify-between text-[11px]">
-        <span className="text-slate-500">Nivel actual</span>
-        <span className="font-medium text-slate-300">{level.label}</span>
-      </div>
-    </div>
-  );
-}
-
-function KpiCardLink({
-  href,
-  title,
-  valueNum,
-  value,
-  subtitle,
-  icon,
-}: {
-  href: string;
-  title: string;
-  valueNum?: number | null;
-  value: string;
-  subtitle?: string;
-  icon?: ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      aria-label={`Ver detalle de ${title}`}
-      className="group block rounded-2xl focus:outline-none"
-    >
-      <KpiCard title={title} valueNum={valueNum} value={value} subtitle={subtitle} icon={icon} />
-    </Link>
-  );
-}
-
-/* =========================
-   OEE HERO
-========================= */
-function OeeHero({
-  oee,
-  loading,
-  children,
-}: {
-  oee?: number | null;
-  loading: boolean;
-  children?: ReactNode;
-}) {
-  const val = clamp01(oee ?? 0);
-  const radius = 56;
-  const strokeW = 12;
-  const innerR = Math.max(0, radius - strokeW); // disco central
-  const circumference = 2 * Math.PI * radius;
-  const progress = circumference * val;
-  const remainder = circumference - progress;
-
-  return (
-    <div className="relative overflow-hidden rounded-3xl border border-cyan-300/15 bg-gradient-to-br from-slate-800/90 via-slate-900/90 to-slate-950 p-5 md:p-7 shadow-[0_28px_80px_-38px_rgba(6,182,212,.5)]">
-      <div className="pointer-events-none absolute -left-24 top-0 h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" />
-      <div className="flex flex-col md:flex-row items-stretch gap-6">
-        {/* Gauge */}
-        <div className="relative shrink-0 self-center md:self-auto w-[200px] h-[200px]">
-          <svg
-            width="200"
-            height="200"
-            viewBox="0 0 140 140"
-            aria-label="OEE gauge"
-          >
-            {/* track */}
-            <circle
-              cx="70"
-              cy="70"
-              r={radius}
-              stroke="rgba(255,255,255,0.12)"
-              strokeWidth={strokeW}
-              fill="none"
-            />
-            {/* progreso */}
-            <defs>
-              <linearGradient id="oeeGrad" x1="0" x2="1" y1="0" y2="1">
-                <stop offset="0%" stopColor="#22d3ee" />
-                <stop offset="72%" stopColor="#0ea5e9" />
-                <stop offset="100%" stopColor="#a855f7" />
-              </linearGradient>
-            </defs>
-            <circle
-              cx="70"
-              cy="70"
-              r={radius}
-              stroke="url(#oeeGrad)"
-              strokeWidth={strokeW}
-              strokeLinecap="round"
-              fill="none"
-              strokeDasharray={`${progress} ${remainder}`}
-              transform="rotate(-90 70 70)"
-            />
-            {/* disco central */}
-            <circle cx="70" cy="70" r={innerR} fill="rgba(2,6,23,0.88)" />
-          </svg>
-
-          {/* overlay centrado */}
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-            <div className="text-[11px] tracking-wide text-slate-300/80">OEE</div>
-            <div className="text-4xl font-semibold text-slate-50">
-              {loading ? "…" : pct(oee)}
-            </div>
-            <div className="mt-1 text-[11px] px-2 py-0.5 rounded-md border border-white/10 text-slate-300/80">
-              A × P × Q
-            </div>
-          </div>
-        </div>
-
-        {/* KPIs A/P/Q */}
-        <div className="grow grid grid-cols-1 sm:grid-cols-3 md:grid-cols-3 gap-4">
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* =========================
-   Página Dashboard
-========================= */
 export default function DashboardPage() {
   const supabase = createClientComponentClient();
   const router = useRouter();
@@ -376,7 +51,7 @@ export default function DashboardPage() {
   const [toISO, setToISO] = useState("");
 
   const [rows, setRows] = useState<KpiRow[]>([]);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -386,7 +61,7 @@ export default function DashboardPage() {
   const [seriesByLine, setSeriesByLine] = useState<Record<string, number[]>>({});
 
   // filtro por línea
-  const [selectedLines, setSelectedLines] = useState<Set<string>>(new Set());
+  const [selectedLines, setSelectedLines] = useState<Set<string> | null>(null);
 
   const lineCodes = useMemo(() => {
     const set = new Set<string>();
@@ -394,27 +69,23 @@ export default function DashboardPage() {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [rows]);
 
-  useEffect(() => {
-    if (lineCodes.length && selectedLines.size === 0) {
-      setSelectedLines(new Set(lineCodes));
-    }
-  }, [lineCodes, selectedLines.size]);
+
 
   const toggleLine = (code: string) => {
     setSelectedLines((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev ?? lineCodes);
       if (next.has(code)) next.delete(code);
       else next.add(code);
       return next;
     });
   };
 
-  const selectAll = () => setSelectedLines(new Set(lineCodes));
+  const selectAll = () => setSelectedLines(null);
   const selectNone = () => setSelectedLines(new Set());
 
   const rowsFiltered = useMemo(() => {
     if (!rows.length) return [];
-    if (!selectedLines.size) return [];
+    if (selectedLines === null) return rows;
     return rows.filter((r) =>
       selectedLines.has((r.line_code || "").toUpperCase())
     );
@@ -500,15 +171,11 @@ export default function DashboardPage() {
           step: "all",
         }).toString();
 
-        let res = await fetch(`/api/kpis?${q}`);
-        let json = (await parseJsonLoosely(res)) as KpisResponse | null;
-
-        if (!json || !Array.isArray(json.rows) || json.rows.length === 0) {
-          const res2 = await fetch(`/api/kpis`);
-          const json2 = (await parseJsonLoosely(res2)) as KpisResponse | null;
-          if (json2) json = json2;
+        const res = await fetch("/api/kpis?" + q);
+        const json = (await parseJsonLoosely(res)) as KpisResponse | null;
+        if (!res.ok || !json?.ok || !Array.isArray(json.rows)) {
+          throw new Error(json?.error || "No se pudieron cargar los KPIs del periodo.");
         }
-
         if (!mounted) return;
 
         const kRows: KpiRow[] = Array.isArray(json?.rows)
@@ -530,7 +197,7 @@ export default function DashboardPage() {
             );
           }
         }
-        if (json?.series?.length) {
+        if (json?.series?.length && !Object.keys(by).length) {
           const arr = json.series
             .slice()
             .sort(
@@ -540,6 +207,7 @@ export default function DashboardPage() {
             );
           for (const r of arr) {
             const code = (r.line_code || "—").toUpperCase();
+            if (r.oee == null) continue;
             const n = clamp01(Number(r.oee));
             if (!by[code]) by[code] = [];
             by[code].push(n);
@@ -567,6 +235,7 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!fromISO || !toISO) return;
     let alive = true;
+    setPendingCount(null);
     (async () => {
       try {
         const qs = new URLSearchParams({ state: "pending", limit: "1" });
@@ -578,9 +247,9 @@ export default function DashboardPage() {
         const j = await res.json();
         if (!alive) return;
         if (j?.ok) setPendingCount(Number(j.total_count ?? 0));
-        else setPendingCount(0);
+        else setPendingCount(null);
       } catch {
-        if (alive) setPendingCount(0);
+        if (alive) setPendingCount(null);
       }
     })();
     return () => {
@@ -588,10 +257,7 @@ export default function DashboardPage() {
     };
   }, [fromISO, toISO]);
 
-  const rowsForAgg = useMemo(
-    () => (selectedLines.size ? rowsFiltered : rows),
-    [selectedLines.size, rowsFiltered, rows]
-  );
+  const rowsForAgg = rowsFiltered;
 
   const agg = useMemo(() => {
     const rs = rowsForAgg;
@@ -614,277 +280,90 @@ export default function DashboardPage() {
     return { availability, performance, quality, oee };
   }, [rowsForAgg]);
 
-  const rangeBtn = (r: "24h" | "7d" | "30d") =>
-    `px-3.5 py-2 rounded-xl text-xs transition ${
-      range === r
-        ? "bg-cyan-400 text-slate-950 font-semibold shadow-[0_10px_25px_-10px_rgba(34,211,238,.8)]"
-        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-    }`;
 
-  const rangeQS = useMemo(
-    () => new URLSearchParams({ from: fromISO, to: toISO }).toString(),
-    [fromISO, toISO]
-  );
+  const rangeQS = useMemo(() => new URLSearchParams({ from: fromISO, to: toISO }).toString(), [fromISO, toISO]);
+  const busy = !hydrated || loading;
+  const period = range === "24h" ? "Últimas 24 horas" : range === "7d" ? "Últimos 7 días" : "Últimos 30 días";
 
   return (
-    <main className="min-h-screen w-full text-slate-100 bg-[#050b18] bg-[radial-gradient(circle_at_20%_0%,rgba(6,182,212,.09),transparent_32%),radial-gradient(circle_at_85%_18%,rgba(59,130,246,.07),transparent_28%)]">
-      {/* Encabezado */}
-      <header className="sticky top-0 z-20 border-b border-cyan-300/10 bg-[#050b18]/85 backdrop-blur-xl px-5">
-        <div className="max-w-7xl mx-auto py-4 flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Image src="/liwa-logo.svg" alt="LIWA" width={132} height={56} priority />
-            <div className="hidden md:block text-sm text-slate-400">
-              by TecnoFab
-            </div>
+    <main className="ui-page">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="ui-muted text-sm mb-1">{orgName || "Operaciones"}{userEmail && <span className="sr-only"> · {userEmail}</span>}</div>
+          <h1>Dashboard</h1>
+          <p className="ui-muted mt-2 text-sm">OEE y rendimiento de las líneas</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="ui-segments" aria-label="Periodo">
+            {(["24h", "7d", "30d"] as const).map((r) => (
+              <button key={r} type="button" aria-pressed={range === r} onClick={() => setRange(r)}>{r === "24h" ? "24 h" : r === "7d" ? "7 días" : "30 días"}</button>
+            ))}
           </div>
-
-          <div className="flex items-center gap-3 text-sm flex-wrap">
-            {orgName && <span className="text-slate-300">{orgName}</span>}
-            {userEmail && (
-              <span className="hidden md:block text-slate-400">
-                {userEmail}
-              </span>
-            )}
-            {fromISO && toISO && (
-              <span className="text-slate-400/80">
-                {range === "24h"
-                  ? "Últimas 24h"
-                  : range === "7d"
-                  ? "Últimos 7 días"
-                  : "Últimos 30 días"}{" "}
-                · {dtf.format(new Date(fromISO))} →{" "}
-                {dtf.format(new Date(toISO))}
-              </span>
-            )}
-
-            <div className="flex items-center gap-1.5">
-              <button className={rangeBtn("24h")} onClick={() => setRange("24h")}>
-                24h
-              </button>
-              <button className={rangeBtn("7d")} onClick={() => setRange("7d")}>
-                7d
-              </button>
-              <button className={rangeBtn("30d")} onClick={() => setRange("30d")}>
-                30d
-              </button>
-            </div>
-
-            {/* Botón Reporting */}
-            <Link
-              href="/dashboard/reporting"
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold px-4 py-2 text-sm transition shadow-[0_12px_32px_-12px_rgba(34,211,238,.85)]"
-            >
-              <BarChart3 className="h-4 w-4" /> Reporting
-            </Link>
-          </div>
+          <Link className="ui-button" href="/dashboard/reporting"><BarChart3 size={16} /> Informes</Link>
         </div>
       </header>
 
-      {/* Contenido principal */}
-      <section className="max-w-7xl mx-auto px-5 py-8">
-        {/* OEE HERO con A/P/Q */}
-        <div className="mb-8">
-          <OeeHero oee={agg?.oee} loading={!hydrated || loading}>
-            <KpiCardLink
-              title="Disponibilidad"
-              valueNum={agg?.availability}
-              value={!hydrated || loading ? "…" : pct(agg?.availability)}
-              href={`/dashboard/availability?${rangeQS}`}
-              icon={<CalendarClock className="h-5 w-5" />}
-            />
-            <KpiCardLink
-              title="Rendimiento"
-              valueNum={agg?.performance}
-              value={!hydrated || loading ? "…" : pct(agg?.performance)}
-              href={`/dashboard/performance?${rangeQS}`}
-              icon={<Gauge className="h-5 w-5" />}
-            />
-            <KpiCardLink
-              title="Calidad"
-              valueNum={agg?.quality}
-              value={!hydrated || loading ? "…" : pct(agg?.quality)}
-              href={`/dashboard/quality?${rangeQS}`}
-              icon={<ShieldCheck className="h-5 w-5" />}
-            />
-          </OeeHero>
+      {err && <div role="alert" className="ui-error">{err}</div>}
+
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <h2>{period}</h2>
+        {fromISO && toISO && <span className="ui-muted text-xs">{dtf.format(new Date(fromISO))} – {dtf.format(new Date(toISO))} UTC</span>}
+      </div>
+      <section className="ui-stat-grid" aria-label="Indicadores del periodo" aria-busy={busy}>
+        <KpiMetric label="OEE" value={agg?.oee} loading={busy} primary />
+        <KpiMetric label="Disponibilidad" value={agg?.availability} loading={busy} href={"/dashboard/availability?" + rangeQS} />
+        <KpiMetric label="Rendimiento" value={agg?.performance} loading={busy} href={"/dashboard/performance?" + rangeQS} />
+        <KpiMetric label="Calidad" value={agg?.quality} loading={busy} href={"/dashboard/quality?" + rangeQS} />
+      </section>
+
+      <Link href="/pending" className="ui-panel ui-pad flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <AlertTriangle size={22} className="ui-warning shrink-0" />
+          <div><h2>Paros sin clasificar</h2><p className="ui-muted text-xs mt-1">Pendientes del periodo seleccionado</p></div>
         </div>
-
-        {err && (
-          <div className="mb-6 rounded-xl border border-rose-400/30 bg-rose-400/10 px-4 py-3 text-rose-200">
-            {err}
-          </div>
-        )}
-
-        {/* Filtro por línea */}
-        <div className="mb-4 flex items-center gap-2 flex-wrap">
-          <span className="text-sm text-slate-400">Filtrar líneas:</span>
-          {lineCodes.map((code) => {
-            const active = selectedLines.has(code);
-            return (
-              <button
-                key={code}
-                onClick={() => toggleLine(code)}
-                aria-pressed={active}
-                className={
-                  "px-3 py-1 rounded-full text-xs border transition " +
-                  (active
-                    ? "bg-cyan-400/15 border-cyan-300/60 text-cyan-100 shadow-[0_0_18px_-8px_rgba(34,211,238,.8)]"
-                    : "bg-slate-800/80 border-white/10 text-slate-300 hover:bg-slate-700")
-                }
-              >
-                {code}
-              </button>
-            );
-          })}
-          <span className="mx-1 h-5 w-px bg-white/10" />
-          <button
-            onClick={selectAll}
-            className="px-3 py-1 rounded-full text-xs border bg-slate-800/80 border-white/10 text-slate-300 hover:bg-slate-700"
-          >
-            Todos
-          </button>
-          <button
-            onClick={selectNone}
-            className="px-3 py-1 rounded-full text-xs border bg-slate-800/80 border-white/10 text-slate-300 hover:bg-slate-700"
-          >
-            Ninguno
-          </button>
+        <div className="flex items-center gap-3">
+          <span className="text-2xl font-semibold tabular-nums">{pendingCount ?? "—"}</span>
+          <span className="ui-muted text-sm hidden sm:block">Ver pendientes</span><ArrowRight size={18} />
         </div>
+      </Link>
 
-        {/* KPIs por línea */}
-        <div className="rounded-3xl border border-cyan-300/10 bg-gradient-to-br from-slate-800/65 to-slate-900/70 p-4 md:p-6 mb-8 shadow-[0_24px_60px_-34px_rgba(6,182,212,.45)]">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-lg font-semibold tracking-tight">
-              KPIs por línea
-            </h2>
-            <div className="text-sm text-slate-400">
-              {loading
-                ? "Cargando…"
-                : `${(selectedLines.size ? rowsFiltered.length : rows.length)} línea${
-                    (selectedLines.size ? rowsFiltered.length : rows.length) === 1
-                      ? ""
-                      : "s"
-                  }`}
-            </div>
+      <section className="ui-panel">
+        <div className="ui-panel-head">
+          <div>
+            <h2>Rendimiento por línea</h2>
+            <p className="ui-muted text-xs mt-1">{busy ? "Cargando…" : rowsFiltered.length + " de " + rows.length + " líneas"}</p>
           </div>
-
-          <div className="overflow-x-auto hidden md:block">
-            <table className="min-w-full text-sm">
-              <thead className="bg-slate-950/70">
-                <tr className="text-slate-400 whitespace-nowrap">
-                  <th className="text-left py-2 pr-4">Línea</th>
-                  <th className="text-right py-2 px-4 w-28">A</th>
-                  <th className="text-right py-2 px-4 w-28">P</th>
-                  <th className="text-right py-2 px-4 w-28">Q</th>
-                  <th className="text-right py-2 px-4 w-28">OEE</th>
-                  <th className="text-right py-2 pl-4 w-[180px]">Tendencia</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(selectedLines.size ? rowsFiltered : rows).map((r) => {
+          {lineCodes.length > 0 && <div className="flex flex-wrap gap-1.5 items-center" aria-label="Filtrar líneas">
+            {lineCodes.map((code) => <button key={code} type="button" className="ui-pill" aria-pressed={selectedLines === null || selectedLines.has(code)} onClick={() => toggleLine(code)}>{code}</button>)}
+            <button type="button" className="ui-pill" onClick={selectAll}>Todos</button>
+            <button type="button" className="ui-pill" onClick={selectNone}>Ninguno</button>
+          </div>}
+        </div>
+        <div className="ui-table-wrap">
+          <table className="ui-table-modern">
+            <thead><tr>
+              <th scope="col">Línea</th><th scope="col">Disponibilidad</th><th scope="col">Rendimiento</th>
+              <th scope="col">Calidad</th><th scope="col">OEE</th><th scope="col">Tendencia OEE</th>
+            </tr></thead>
+            <tbody>
+              {busy || !rowsFiltered.length ? <tr><td className="ui-empty" colSpan={6}>{busy ? "Cargando indicadores…" : err ? "No se pudieron cargar los datos." : rows.length ? "No hay líneas seleccionadas." : "Sin datos en este periodo."}</td></tr> :
+                rowsFiltered.map((r, i) => {
                   const code = (r.line_code || "—").toUpperCase();
-                  const a = clamp01(r.availability);
-                  const p = clamp01(r.performance);
-                  const q = clamp01(r.quality);
-                  const oee = clamp01(r.oee);
                   const serie = seriesByLine[code] || [];
-                  let trendPP: number | null = null;
-                  if (serie.length >= 2) {
-                    trendPP = (serie[serie.length - 1] - serie[0]) * 100;
-                  }
-                  const arrow =
-                    trendPP == null
-                      ? "—"
-                      : trendPP > 0
-                      ? "▲"
-                      : trendPP < 0
-                      ? "▼"
-                      : "—";
-                  const color =
-                    trendPP == null
-                      ? "text-slate-400"
-                      : trendPP > 0
-                      ? "text-emerald-400"
-                      : trendPP < 0
-                      ? "text-rose-400"
-                      : "text-slate-400";
-                  const ppText =
-                    trendPP == null
-                      ? "—"
-                      : `${Math.abs(trendPP).toFixed(1)} pts`;
-                  return (
-                    <tr
-                      key={code}
-                      className="border-t border-white/10 hover:bg-white/[0.06] transition-colors"
-                    >
-                      <td className="py-3 pr-4 font-medium">{code}</td>
-                      <td className="py-3 px-4 text-right">{pct(a)}</td>
-                      <td className="py-3 px-4 text-right">{pct(p)}</td>
-                      <td className="py-3 px-4 text-right">{pct(q)}</td>
-                      <td className="py-3 px-4 text-right">{pct(oee)}</td>
-                      <td className="py-3 pl-4">
-                        <div className="flex items-center justify-end gap-2">
-                          <Sparkline values={serie} />
-                          <span
-                            className={`inline-flex items-center gap-1 text-xs ${color}`}
-                          >
-                            {arrow} {ppText}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
+                  const delta = serie.length >= 2 ? (serie[serie.length - 1] - serie[0]) * 100 : null;
+                  return <tr key={code + "-" + i}>
+                    <td className="font-semibold">{code}</td>
+                    <td>{pct(r.availability)}</td><td>{pct(r.performance)}</td><td>{pct(r.quality)}</td>
+                    <td className="font-semibold">{pct(r.oee)}</td>
+                    <td><div className="flex justify-end items-center gap-3"><Sparkline values={serie} />
+                      <span className={"text-xs " + (delta === null ? "ui-muted" : delta > 0 ? "ui-positive" : delta < 0 ? "ui-danger" : "ui-muted")}>
+                        {delta === null ? "—" : (delta > 0 ? "+" : "") + delta.toFixed(1) + " pp"}
+                      </span>
+                    </div></td>
+                  </tr>;
                 })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="md:hidden">
-            {!(selectedLines.size ? rowsFiltered.length : rows.length) ? (
-              <div className="py-3 text-slate-400">
-                {!hydrated || loading ? "Cargando…" : "Sin datos"}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {(selectedLines.size ? rowsFiltered : rows).map((r) => {
-                  const code = (r.line_code || "—").toUpperCase();
-                  const a = clamp01(r.availability);
-                  const p = clamp01(r.performance);
-                  const q = clamp01(r.quality);
-                  const oee = clamp01(r.oee);
-                  const serie = seriesByLine[code] || [];
-                  return (
-                    <LineCardMobile
-                      key={code}
-                      code={code}
-                      a={a}
-                      p={p}
-                      q={q}
-                      oee={oee}
-                      serie={serie}
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Pendientes + CTA */}
-        <div className="flex items-stretch justify-end flex-wrap gap-4">
-          <div className="flex min-w-[220px] items-center gap-4 rounded-2xl border border-amber-400/20 bg-gradient-to-br from-amber-400/[0.09] to-slate-900/70 px-5 py-4">
-            <span className="grid h-11 w-11 place-items-center rounded-xl border border-amber-400/25 bg-amber-400/10 text-amber-400"><AlertTriangle className="h-6 w-6" /></span>
-            <div>
-              <div className="text-sm text-slate-300/80">Paros sin clasificar</div>
-              <div className="text-3xl font-semibold mt-1 tracking-tight text-amber-300">{!hydrated || loading ? "…" : pendingCount}</div>
-            </div>
-          </div>
-          <Link
-            href="/pending"
-            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold px-6 py-3 transition shadow-[0_12px_34px_-12px_rgba(34,211,238,.85)]"
-          >
-            Ver pendientes <ArrowRight className="h-4 w-4" />
-          </Link>
+            </tbody>
+          </table>
         </div>
       </section>
     </main>
