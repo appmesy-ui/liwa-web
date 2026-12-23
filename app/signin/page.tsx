@@ -1,23 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Image from "next/image";
+import Link from "next/link";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+import { safeNext } from "../../lib/auth/next-path";
 
 /**
- * SignInPage (solo acceso):
- * - No existe opción de "Crear cuenta".
+ * SignInPage:
+ * - Enlaza con "Crear cuenta" conservando el destino.
  * - Redirige si ya hay sesión.
  * - Respeta ?next=/ruta para redirección post-login.
  */
 export default function SignInPage() {
-  const router = useRouter();
   const sp = useSearchParams();
   const supabase = createClientComponentClient();
 
   // Si viene ?next, usarlo; si no, /dashboard
-  const nextRef = useRef(sp.get("next") || "/dashboard");
+  const nextRef = useRef(safeNext(sp.get("next")));
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,7 +29,7 @@ export default function SignInPage() {
   useEffect(() => {
     (async () => {
       const { data } = await supabase.auth.getSession();
-      if (data.session?.user) router.replace(nextRef.current);
+      if (data.session?.user) window.location.replace(nextRef.current);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -41,11 +42,13 @@ export default function SignInPage() {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      router.replace(nextRef.current);
+      window.location.replace(nextRef.current);
     } catch (e: any) {
       // Mensaje controlado sin filtrar detalles sensibles
       setErr(
-        e?.message?.includes("Invalid login credentials") ||
+        e?.code === "email_not_confirmed"
+          ? "Confirma tu email con el enlace que te enviamos y vuelve a entrar."
+          : e?.message?.includes("Invalid login credentials") ||
         e?.message?.toLowerCase?.().includes("invalid")
           ? "Email o contraseña no válidos."
           : "No se pudo iniciar sesión. Inténtalo de nuevo."
@@ -74,6 +77,17 @@ export default function SignInPage() {
             Inicia sesión para continuar.
           </p>
         </div>
+
+        {sp.get("reason") === "code_invalid" && !err && (
+          <div role="status" className="w-full rounded-lg border border-slate-700 bg-slate-800/60 p-3 text-slate-200 text-sm text-left">
+            Si acabas de confirmar tu email, inicia sesión para continuar.
+          </div>
+        )}
+        {sp.get("reason") === "recovery_token_invalid" && !err && (
+          <div role="status" className="w-full rounded-lg border border-slate-700 bg-slate-800/60 p-3 text-slate-200 text-sm text-left">
+            El enlace para cambiar la contraseña ya no sirve. Pide uno nuevo.
+          </div>
+        )}
 
         {/* Error */}
         {err && (
@@ -127,14 +141,16 @@ export default function SignInPage() {
 
         {/* Acciones secundarias */}
         <div className="flex flex-col items-center gap-2">
-          <a href="/forgot" className="text-slate-400 text-sm hover:underline">
+          <a href="/reset" className="text-slate-400 text-sm hover:underline">
             ¿Olvidaste tu contraseña?
           </a>
 
-          {/* Mensaje informativo para 'solo acceso' */}
-          <p className="text-slate-500 text-xs">
-            La creación de cuentas está deshabilitada. Solicita acceso a tu administrador.
-          </p>
+          <Link
+            href={`/signup?next=${encodeURIComponent(nextRef.current)}`}
+            className="text-slate-400 text-sm hover:underline"
+          >
+            Crear cuenta
+          </Link>
         </div>
       </div>
     </main>

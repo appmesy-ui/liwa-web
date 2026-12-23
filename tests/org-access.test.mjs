@@ -7,11 +7,12 @@ import { stripTypeScriptTypes } from "node:module";
 const clean = stripTypeScriptTypes(readFileSync("lib/auth/org-access.ts", "utf8"), { mode: "strip" })
   .replace(/^import .*?;\s*$/gm, "").replace(/^export /gm, "");
 
-function load({ user = { id: "u1" }, members = [] } = {}) {
-  const q = { select() { return q; }, eq() { return q; }, order: async () => ({ data: members, error: null }) };
-  const client = { auth: { getUser: async () => ({ data: { user }, error: null }) }, schema() { return this; }, from() { return q; } };
+function load({ user = { id: "u1" }, members = [], plants = [], can = {} } = {}) {
+  const q = { select() { return q; }, eq() { return q; }, order: async () => ({ data: members, error: null }),
+    then(resolve) { resolve({ data: plants, error: null }); } };
+  const client = { rpc: async (name, args) => ({ data: can[name]?.(args) ?? false, error: null }), auth: { getUser: async () => ({ data: { user }, error: null }) }, schema() { return this; }, from() { return q; } };
   return new Function("createHash", "timingSafeEqual", "cookies", "NextResponse", "createRouteHandlerClient",
-    clean + "\nreturn { requireOrg, requireIngestOrgs };")(
+    clean + "\nreturn { requireOrg, requireOrgManager, requireIngestOrgs };")(
     crypto.createHash, crypto.timingSafeEqual, () => ({}),
     { json: (body, opts) => ({ body, status: opts?.status ?? 200 }) }, () => client);
 }
@@ -27,6 +28,12 @@ test("miembro inactivo o de otra organización: 403", async () => {
 });
 test("miembro activo: su organización", async () => {
   assert.equal((await load({ members: [active("o1")] }).requireOrg()).orgId, "o1");
+});
+test("configurar: administrador o responsable de planta, nunca solo lectura", async () => {
+  const members = [active("o1")], plants = [{ id: "p1" }];
+  assert.equal((await load({ members, plants }).requireOrgManager()).response.status, 403);
+  assert.equal((await load({ members, plants, can: { is_admin_of: (a) => a.p_org === "o1" } }).requireOrgManager()).orgId, "o1");
+  assert.equal((await load({ members, plants, can: { has_plant_role: (a) => a.p_plant === "p1" } }).requireOrgManager()).orgId, "o1");
 });
 test("token de ingesta: solo su organización; rechaza erróneos y cortos", async () => {
   const token = "x".repeat(32);

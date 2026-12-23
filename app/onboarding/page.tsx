@@ -58,7 +58,15 @@ function Btn({
 }
 
 /* ── pasos ── */
-const STEPS = ["Línea", "Máquinas", "Turno", "Listo"];
+const STEPS = ["Empresa", "Línea", "Máquinas", "Turno", "Listo"];
+
+/** Zonas para elegir: primero la del navegador y las de los países donde trabajamos. */
+function timezoneOptions() {
+  const common = ["Europe/Madrid", "Atlantic/Canary", "America/Panama", "America/Caracas"];
+  const all = (Intl as any).supportedValuesOf?.("timeZone") ?? [];
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return Array.from(new Set<string>([own, ...common, ...all].filter(Boolean)));
+}
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -67,6 +75,13 @@ export default function OnboardingPage() {
   const [plantId, setPlantId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [access, setAccess] = useState<"loading" | "new" | "admin" | "member">("loading");
+
+  // Empresa y planta
+  const [orgName, setOrgName] = useState("");
+  const [plantName, setPlantName] = useState("");
+  const [timezone, setTimezone] = useState("");
+  const [zones, setZones] = useState<string[]>([]);
 
   // Step 1 — Línea
   const [lineCode, setLineCode] = useState("");
@@ -90,16 +105,21 @@ export default function OnboardingPage() {
       const { data: userRes } = await sb.auth.getUser();
       if (!userRes?.user) { router.replace("/signin"); return; }
 
-      const { data: memberships } = await sb
+      const { data: memberships, error } = await sb
         .schema("liwa")
         .from("org_members")
-        .select("org_id")
+        .select("org_id, role")
         .eq("user_id", userRes.user.id)
+        .eq("status", "active")
         .limit(1);
+      if (error) { setErr("No se pudo cargar tu cuenta. Recarga la página."); return; }
 
+      setZones(timezoneOptions());
       const oid = memberships?.[0]?.org_id ?? null;
-      if (!oid) return;
+      if (!oid) { setAccess("new"); return; }
       setOrgId(oid);
+      if (memberships[0].role !== "admin") { setAccess("member"); return; }
+      setAccess("admin");
 
       // Obtener la primera planta
       const { data: plants } = await sb
@@ -109,8 +129,34 @@ export default function OnboardingPage() {
         .eq("org_id", oid)
         .limit(1);
       setPlantId(plants?.[0]?.id ?? null);
+      if (plants?.[0]) setStep(1);
     })();
   }, []);
+
+  /* ── Step 0: crear empresa y planta ── */
+  async function saveCompanyAndNext() {
+    if ((access === "new" && !orgName.trim()) || !plantName.trim() || !timezone) {
+      setErr("Completa todos los campos y elige la zona horaria."); return;
+    }
+    setSaving(true); setErr(null);
+    // Empresa nueva: la base crea empresa, administrador y planta en una sola operación.
+    const { data, error } = access === "new"
+      ? await sb.schema("liwa").rpc("create_org_with_plant", {
+          p_org_name: orgName, p_plant_name: plantName, p_timezone: timezone,
+        }).single()
+      : await sb.schema("liwa").from("plants")
+          .insert({ org_id: orgId, name: plantName.trim(), timezone })
+          .select("org_id, plant_id:id").single();
+    setSaving(false);
+    if (error) {
+      setErr(error.code === "P0001" ? error.message : "No se pudo crear la empresa. Inténtalo de nuevo.");
+      return;
+    }
+    setOrgId(data.org_id);
+    setPlantId(data.plant_id);
+    setAccess("admin");
+    setStep(1);
+  }
 
   /* ── Step 1: crear línea ── */
   async function saveLineAndNext() {
@@ -136,7 +182,7 @@ export default function OnboardingPage() {
       return;
     }
     setLineId(data.id);
-    setStep(1);
+    setStep(2);
   }
 
   /* ── Step 2: crear máquinas ── */
@@ -154,7 +200,7 @@ export default function OnboardingPage() {
 
   async function saveMachinesAndNext() {
     const valid = machines.filter(m => m.code.trim() && m.name.trim());
-    if (valid.length === 0) { setStep(2); return; } // skip si no hay máquinas
+    if (valid.length === 0) { setStep(3); return; } // skip si no hay máquinas
     if (!orgId || !lineId) { setErr("Falta línea creada"); return; }
     setSaving(true); setErr(null);
 
@@ -170,7 +216,7 @@ export default function OnboardingPage() {
     const { error } = await sb.schema("liwa").from("machines").insert(rows);
     setSaving(false);
     if (error) { setErr(error.message); return; }
-    setStep(2);
+    setStep(3);
   }
 
   /* ── Step 3: crear turno ── */
@@ -191,7 +237,7 @@ export default function OnboardingPage() {
     const ends_at   = `${endH.toString().padStart(2,"0")}:${endM.toString().padStart(2,"0")}:00`;
     const overnight = endMin <= startMin;
 
-    const { error } = await sb.schema("liwa").from("shift_templates").insert({
+    const { data, error } = await sb.schema("liwa").from("shift_templates").insert({
       org_id: orgId,
       plant_id: plantId,
       code: shiftCode.trim().toUpperCase(),
@@ -199,10 +245,10 @@ export default function OnboardingPage() {
       starts_at,
       ends_at,
       is_active: true,
-    });
+    }).select("id").single();
 
-    setSaving(false);
     if (error) {
+      setSaving(false);
       if (error.code === "23505") {
         setErr(`Ya existe un turno con el código "${shiftCode.trim().toUpperCase()}". Usa un código diferente.`);
       } else {
@@ -210,7 +256,18 @@ export default function OnboardingPage() {
       }
       return;
     }
-    setStep(3);
+
+    // Asignar la línea al turno y abrir el de hoy: sin él, LIWA rechaza la producción.
+    if (lineId) {
+      const res = await fetch(`/api/shifts/templates/${data.id}/lines`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lineIds: [lineId] }),
+      }).catch(() => null);
+      if (!res?.ok) setErr("El turno se ha creado, pero no se pudo asignar a la línea. Hazlo en Configuración → Calendario.");
+    }
+    setSaving(false);
+    setStep(4);
   }
 
   /* ── render ── */
@@ -219,7 +276,7 @@ export default function OnboardingPage() {
       {/* Logo / título */}
       <div className="mb-8 text-center">
         <h1 className="text-3xl font-bold tracking-tight">Bienvenido a Liwa</h1>
-        <p className="text-slate-400 mt-1 text-sm">Configura tu planta en 3 pasos</p>
+        <p className="text-slate-400 mt-1 text-sm">Configura tu empresa en 4 pasos</p>
       </div>
 
       {/* Barra de progreso */}
@@ -253,8 +310,52 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* STEP 0 — Línea */}
-        {step === 0 && (
+        {access === "loading" && !err && <p className="text-sm text-slate-400">Cargando…</p>}
+
+        {access === "member" && (
+          <p className="text-sm text-slate-300">
+            Tu empresa todavía no tiene líneas configuradas. Pide a un administrador que las cree.
+          </p>
+        )}
+
+        {/* STEP 0 — Empresa y planta */}
+        {step === 0 && (access === "new" || access === "admin") && (
+          <div className="grid gap-4">
+            <div>
+              <h2 className="text-lg font-semibold">Tu empresa y tu planta</h2>
+              <p className="text-sm text-slate-400 mt-0.5">
+                Serás su administrador. Si alguien te ha invitado a una empresa que ya usa LIWA,
+                abre el enlace de la invitación en lugar de crear otra.
+              </p>
+            </div>
+            {access === "new" && (
+              <Field label="Nombre de la empresa">
+                <Input autoFocus value={orgName} onChange={e => setOrgName(e.target.value)} />
+              </Field>
+            )}
+            <Field label="Nombre de la planta">
+              <Input placeholder="Planta principal" value={plantName} onChange={e => setPlantName(e.target.value)} />
+            </Field>
+            <Field label="Zona horaria de la planta (define a qué hora empiezan los turnos)">
+              <select
+                value={timezone}
+                onChange={e => setTimezone(e.target.value)}
+                className="rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+              >
+                <option value="">Elige una zona</option>
+                {zones.map(z => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
+              </select>
+            </Field>
+            <div className="flex justify-end pt-2">
+              <Btn onClick={saveCompanyAndNext} disabled={saving}>
+                {saving ? "Guardando…" : "Siguiente →"}
+              </Btn>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 1 — Línea */}
+        {step === 1 && (
           <div className="grid gap-4">
             <div>
               <h2 className="text-lg font-semibold">Tu primera línea de producción</h2>
@@ -285,8 +386,8 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* STEP 1 — Máquinas */}
-        {step === 1 && (
+        {/* STEP 2 — Máquinas */}
+        {step === 2 && (
           <div className="grid gap-4">
             <div>
               <h2 className="text-lg font-semibold">Máquinas de la línea</h2>
@@ -337,7 +438,7 @@ export default function OnboardingPage() {
               + Añadir otra máquina
             </button>
             <div className="flex justify-between pt-2">
-              <Btn variant="ghost" onClick={() => setStep(2)}>
+              <Btn variant="ghost" onClick={() => setStep(3)}>
                 Saltar este paso
               </Btn>
               <Btn onClick={saveMachinesAndNext} disabled={saving}>
@@ -347,8 +448,8 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* STEP 2 — Turno */}
-        {step === 2 && (
+        {/* STEP 3 — Turno */}
+        {step === 3 && (
           <div className="grid gap-4">
             <div>
               <h2 className="text-lg font-semibold">Configura un turno</h2>
@@ -392,7 +493,7 @@ export default function OnboardingPage() {
               · Podrás asignar este turno a las líneas desde Configuración → Calendario.
             </p>
             <div className="flex justify-between pt-2">
-              <Btn variant="ghost" onClick={() => setStep(3)}>
+              <Btn variant="ghost" onClick={() => setStep(4)}>
                 Saltar este paso
               </Btn>
               <Btn onClick={saveShiftAndNext} disabled={saving}>
@@ -402,8 +503,8 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* STEP 3 — Listo */}
-        {step === 3 && (
+        {/* STEP 4 — Listo */}
+        {step === 4 && (
           <div className="text-center grid gap-4 py-4">
             <div className="text-5xl">🎉</div>
             <h2 className="text-xl font-semibold">¡Tu planta está lista!</h2>

@@ -8,8 +8,8 @@ type PendingEventUI = {
   id: string;
   started_at: string;
   status: 'pending' | 'classified';
-  line_name: string | null;
-  machine_name: string | null;
+  line_code: string | null;
+  machine_code: string | null;
 };
 
 export default function PendingEventsPage() {
@@ -68,8 +68,8 @@ export default function PendingEventsPage() {
               {rows.map((ev) => (
                 <tr key={ev.id} className="border-t border-white/10 hover:bg-white/5">
                   <td className="px-4 py-3">{new Date(ev.started_at).toLocaleString()}</td>
-                  <td className="px-4 py-3">{ev.line_name ?? '—'}</td>
-                  <td className="px-4 py-3">{ev.machine_name ?? '—'}</td>
+                  <td className="px-4 py-3">{ev.line_code ?? '—'}</td>
+                  <td className="px-4 py-3">{ev.machine_code ?? '—'}</td>
                   <td className="px-4 py-3">
                     <span className="inline-block rounded-full px-2 py-0.5 bg-yellow-500/20 text-yellow-300">
                       {ev.status}

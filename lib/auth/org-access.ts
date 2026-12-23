@@ -17,7 +17,8 @@ function denied(status: number, error: string): Denied {
 }
 
 async function activeOrgIds(): Promise<{ ok: true; orgIds: string[] } | Denied> {
-  const supabase = createRouteHandlerClient({ cookies });
+  const cookieStore = await cookies();
+  const supabase = createRouteHandlerClient({ cookies: () => cookieStore as any });
 
   const {
     data: { user },
@@ -58,6 +59,30 @@ export async function requireOrg(
     return denied(403, "No tienes acceso a esa organización.");
   }
   return { ok: true, orgId: requestedOrgId || access.orgIds[0] };
+}
+
+/** Como requireOrg, pero solo para quien configura: administrador o responsable de planta. */
+export async function requireOrgManager(
+  requestedOrgId?: string | null
+): Promise<{ ok: true; orgId: string } | Denied> {
+  const access = await requireOrg(requestedOrgId);
+  if (access.ok === false) return access;
+
+  const cookieStore = await cookies();
+  const db = (createRouteHandlerClient({ cookies: () => cookieStore as any }) as any).schema("liwa");
+  const { data: isAdmin, error } = await db.rpc("is_admin_of", { p_org: access.orgId });
+  if (error) {
+    console.error("[org-access] Error comprobando el rol:", error);
+    return denied(500, "No se pudieron comprobar tus permisos.");
+  }
+  if (isAdmin === true) return access;
+
+  const { data: plants } = await db.from("plants").select("id").eq("org_id", access.orgId);
+  for (const plant of (plants ?? []) as { id: string }[]) {
+    const { data } = await db.rpc("has_plant_role", { p_plant: plant.id, roles: ["plant_manager"] });
+    if (data === true) return access;
+  }
+  return denied(403, "Solo un administrador o responsable de planta puede cambiar esto.");
 }
 
 function sameSecret(a: string, b: string) {

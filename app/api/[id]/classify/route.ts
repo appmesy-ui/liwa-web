@@ -61,13 +61,14 @@ function buildTree(flat: TaxFlat[]): TaxTree[] {
 }
 
 // ===== GET =====
-export async function GET(_: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const client = createRouteHandlerClient({ cookies });
+    const cookieStore = await cookies();
+    const client = createRouteHandlerClient({ cookies: () => cookieStore as any });
     const { data: { user }, error: authError } = await client.auth.getUser();
     if (authError || !user) return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 401 });
     const db = client.schema("liwa");
-    const { id } = params;
+    const { id } = await params;
 
     // 1) Evento
     const { data: ev, error: evErr } = await db
@@ -150,13 +151,14 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
 }
 
 // ===== PATCH =====
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const client = createRouteHandlerClient({ cookies });
+    const cookieStore = await cookies();
+    const client = createRouteHandlerClient({ cookies: () => cookieStore as any });
     const { data: { user }, error: authError } = await client.auth.getUser();
     if (authError || !user) return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 401 });
     const db = client.schema("liwa");
-    const { id } = params;
+    const { id } = await params;
 
     const body = await req.json().catch(() => ({}));
 

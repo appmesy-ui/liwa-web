@@ -1,6 +1,6 @@
 // app/api/planned-windows/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { requireOrg } from "@/lib/auth/org-access";
+import { requireOrgManager } from "@/lib/auth/org-access";
 import { createClient, PostgrestError } from "@supabase/supabase-js";
 
 // Fuerza runtime Node (evita problemas en Edge con supabase-js/service role)
@@ -37,7 +37,7 @@ export async function OPTIONS() {
  */
 export async function POST(req: NextRequest) {
   try {
-    const access = await requireOrg();
+    const access = await requireOrgManager();
     if (access.ok === false) return access.response;
     const orgId = access.orgId;
 
