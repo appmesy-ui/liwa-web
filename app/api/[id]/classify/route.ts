@@ -1,5 +1,6 @@
 // app/api/[id]/classify/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 // ===== Tipos =====
@@ -72,6 +73,10 @@ function buildTree(flat: TaxFlat[]): TaxTree[] {
 // ===== GET =====
 export async function GET(_: NextRequest, { params }: { params: { id: string } }) {
   try {
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     const admin = getAdmin();
     const { id } = params;
 
@@ -82,6 +87,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
         "id,line_id,machine_id,taxonomy_node_id,started_at,ended_at,duration_s,notes,classified_at"
       )
       .eq("id", id)
+      .eq("org_id", orgId)
       .limit(1)
       .maybeSingle<EventRow>();
 
@@ -117,6 +123,7 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
       .from("taxonomy_nodes")
       .select("id,name,code,parent_id,requires_detail,is_active")
       .eq("is_active", true)
+      .eq("org_id", orgId)
       .limit(5000);
 
     if (taxErr) {
@@ -154,6 +161,10 @@ export async function GET(_: NextRequest, { params }: { params: { id: string } }
 // ===== PATCH =====
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     const admin = getAdmin();
     const { id } = params;
 
@@ -177,6 +188,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       );
     }
 
+    const { data: node, error: nodeErr } = await admin
+      .from("taxonomy_nodes")
+      .select("id")
+      .eq("id", taxonomy_node_id)
+      .eq("org_id", orgId)
+      .maybeSingle();
+    if (nodeErr) {
+      return NextResponse.json({ ok: false, error: nodeErr.message }, { status: 500 });
+    }
+    if (!node) {
+      return NextResponse.json({ ok: false, error: "Motivo de paro no encontrado" }, { status: 400 });
+    }
+
     const update: any = {
       taxonomy_node_id,
       status: "classified", // 🔹 Marcamos como clasificado
@@ -191,6 +215,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       .from("events")
       .update(update)
       .eq("id", id)
+      .eq("org_id", orgId)
       .select("id, status, taxonomy_node_id, classified_at, notes")
       .maybeSingle();
 

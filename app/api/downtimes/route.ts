@@ -1,5 +1,6 @@
 // app/api/downtimes/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { cookies } from "next/headers";
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
 
@@ -11,6 +12,9 @@ function toInt(v: string | null, def = 0) {
 }
 
 export async function GET(req: NextRequest) {
+  const access = await requireOrg();
+  if (access.ok === false) return access.response;
+
   const supabase = createRouteHandlerClient({ cookies });
 
   const url    = new URL(req.url);
@@ -21,6 +25,7 @@ export async function GET(req: NextRequest) {
   const offset = Math.max(toInt(url.searchParams.get("offset"), 0), 0);
 
   const applyFilters = (q: any) => {
+    q = q.eq("org_id", access.orgId);
     if (from) q = q.gte("started_at", from);
     if (to)   q = q.lte("started_at", to);
 

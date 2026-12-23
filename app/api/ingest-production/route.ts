@@ -3,12 +3,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireIngestOrgs } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
 export async function OPTIONS() {
@@ -41,6 +42,9 @@ function admin() {
 }
 
 export async function POST(req: NextRequest) {
+  const access = await requireIngestOrgs(req);
+  if (access.ok === false) return access.response;
+
   const supabase = admin();
 
   try {
@@ -63,6 +67,11 @@ export async function POST(req: NextRequest) {
 
       if (!org_id || !plant_id || !machine_code || !window_start || !window_end) {
         results.push({ ok: false, error: "Missing required fields", machine_code });
+        continue;
+      }
+
+      if (!access.orgIds.includes(org_id)) {
+        results.push({ ok: false, error: "Sin acceso a esa organización", machine_code });
         continue;
       }
 

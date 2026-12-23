@@ -1,5 +1,6 @@
 // app/api/shifts/calendar/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -56,6 +57,10 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     const sb = getAdmin();
 
     // 1) Instancias de turno de la planta en el rango
@@ -64,6 +69,7 @@ export async function GET(req: NextRequest) {
       .from("shift_instances")
       .select("id, plant_id, template_id, shift_date")
       .eq("plant_id", plantId)
+      .eq("org_id", orgId)
       .gte("shift_date", from)
       .lte("shift_date", to)
       .order("shift_date", { ascending: true });

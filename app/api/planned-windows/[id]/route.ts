@@ -1,5 +1,6 @@
 // app/api/planned-windows/[id]/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -14,6 +15,10 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!url || !serviceKey) {
@@ -40,6 +45,7 @@ export async function DELETE(
       .from("planned_windows")
       .delete()
       .eq("id", id)
+      .eq("org_id", orgId)
       .select("id, org_id, plant_id, line_id, machine_id, start_ts, end_ts, motivo, notas, created_at")
       .single();
 

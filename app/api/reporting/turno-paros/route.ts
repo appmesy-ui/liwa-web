@@ -5,6 +5,7 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 /**
@@ -85,6 +86,10 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
 
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     const fromRaw = searchParams.get("from");
     const toRaw = searchParams.get("to");
 
@@ -126,6 +131,7 @@ export async function GET(req: NextRequest) {
       .select("*")
       .gte("started_at", fromIso)
       .lt("started_at", toIso)
+      .eq("org_id", orgId)
       .order("started_at", { ascending: true });
 
     if (error) {

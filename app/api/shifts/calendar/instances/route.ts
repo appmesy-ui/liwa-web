@@ -1,5 +1,6 @@
 // app/api/shifts/calendar/instances/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -44,6 +45,10 @@ type DeletePayload = {
 
 export async function POST(req: NextRequest) {
   try {
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     const sb = getAdmin();
     const body = (await req.json()) as CreatePayload | EditPayload | any;
 
@@ -72,11 +77,40 @@ export async function POST(req: NextRequest) {
         .from("shift_templates")
         .select("id, org_id")
         .eq("id", template_id)
+        .eq("org_id", orgId)
         .limit(1)
         .single();
 
       if (tErr || !tpl) {
         throw new Error("Plantilla de turno no encontrada.");
+      }
+
+      // La planta y las líneas también deben ser de la organización
+      const { data: plant, error: pErr } = await sb
+        .schema("liwa")
+        .from("plants")
+        .select("id")
+        .eq("id", plant_id)
+        .eq("org_id", orgId)
+        .maybeSingle();
+      if (pErr) throw pErr;
+      if (!plant) throw new Error("Planta no encontrada.");
+
+      const finalLineIds =
+        scope === "lines" && Array.isArray(line_ids)
+          ? Array.from(new Set(line_ids))
+          : [];
+      if (finalLineIds.length) {
+        const { data: ownLines, error: olErr } = await sb
+          .schema("liwa")
+          .from("lines")
+          .select("id")
+          .in("id", finalLineIds)
+          .eq("org_id", orgId);
+        if (olErr) throw olErr;
+        if ((ownLines ?? []).length !== finalLineIds.length) {
+          throw new Error("Alguna línea no pertenece a tu organización.");
+        }
       }
 
       // Insertar instancia
@@ -100,9 +134,6 @@ export async function POST(req: NextRequest) {
       }
 
       // Líneas específicas (opcional)
-      const finalLineIds =
-        scope === "lines" && Array.isArray(line_ids) ? line_ids : [];
-
       if (finalLineIds.length) {
         const rows = finalLineIds.map((lineId) => ({
           shift_instance_id: instanceId,
@@ -140,6 +171,7 @@ export async function POST(req: NextRequest) {
         .from("shift_templates")
         .select("id, org_id")
         .eq("id", template_id)
+        .eq("org_id", orgId)
         .limit(1)
         .single();
 
@@ -154,7 +186,8 @@ export async function POST(req: NextRequest) {
           template_id,
           org_id: tpl.org_id,
         })
-        .eq("id", instance_id);
+        .eq("id", instance_id)
+        .eq("org_id", orgId);
 
       if (uErr) throw uErr;
 
@@ -176,6 +209,10 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     const sb = getAdmin();
     const body = (await req.json()) as DeletePayload;
 
@@ -187,6 +224,21 @@ export async function DELETE(req: NextRequest) {
     }
 
     const id = body.id;
+
+    const { data: own, error: ownErr } = await sb
+      .schema("liwa")
+      .from("shift_instances")
+      .select("id")
+      .eq("id", id)
+      .eq("org_id", orgId)
+      .maybeSingle();
+    if (ownErr) throw ownErr;
+    if (!own) {
+      return NextResponse.json(
+        { ok: false, error: "Turno no encontrado." },
+        { status: 404 }
+      );
+    }
 
     // Primero las líneas asociadas (si las hay)
     const { error: lErr } = await sb
@@ -202,7 +254,8 @@ export async function DELETE(req: NextRequest) {
       .schema("liwa")
       .from("shift_instances")
       .delete()
-      .eq("id", id);
+      .eq("id", id)
+      .eq("org_id", orgId);
 
     if (iErr) throw iErr;
 

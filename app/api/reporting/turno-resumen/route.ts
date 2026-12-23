@@ -5,6 +5,7 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 function admin() {
@@ -102,6 +103,10 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
 
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
+
     // Filtros básicos
     const fromParam = searchParams.get("from");
     const toParam = searchParams.get("to");
@@ -141,11 +146,20 @@ export async function GET(req: NextRequest) {
       "downtime_sec",
     ].join(", ");
 
+    // La vista no expone org_id de forma garantizada: filtramos por las plantas de la org.
+    const { data: plants, error: plantsError } = await supabase
+      .from("plants")
+      .select("id")
+      .eq("org_id", orgId);
+    if (plantsError) throw plantsError;
+    const plantIds = (plants ?? []).map((p) => p.id as string);
+
     let query = supabase
       .from("v_reporting_shift_summary")
       .select(selectColumns)
       .gte("shift_start", fromIso)
       .lte("shift_start", toIso)
+      .in("plant_id", plantIds)
       .order("shift_start", { ascending: false })
       .order("line_code", { ascending: true });
 

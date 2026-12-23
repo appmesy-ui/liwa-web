@@ -4,6 +4,7 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 /** Estructuras que espera el frontend en /dashboard/performance/[line] */
@@ -73,7 +74,9 @@ export async function GET(req: NextRequest) {
     const fromISO =
       searchParams.get("from") ??
       new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-    const orgId = searchParams.get("org_id");
+    const access = await requireOrg(searchParams.get("org_id"));
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
     const plantId = searchParams.get("plant_id");
     const segLimit = Math.min(
       500,
@@ -101,6 +104,7 @@ export async function GET(req: NextRequest) {
       let { data, error } = (await admin
         .from("lines")
         .select("id,name,code")
+        .eq("org_id", orgId)
         .ilike("name", needle)
         .limit(1)) as unknown as {
         data: LineRow[] | null;
@@ -113,6 +117,7 @@ export async function GET(req: NextRequest) {
         const { data: d2, error: e2 } = (await admin
           .from("lines")
           .select("id,name,code")
+        .eq("org_id", orgId)
           .ilike("name", `%${needle}%`)
           .limit(1)) as unknown as {
           data: LineRow[] | null;
@@ -127,6 +132,7 @@ export async function GET(req: NextRequest) {
         const { data: d3, error: e3 } = (await admin
           .from("lines")
           .select("id,name,code")
+        .eq("org_id", orgId)
           .ilike("code", needle)
           .limit(1)) as unknown as {
           data: LineRow[] | null;
@@ -163,7 +169,8 @@ export async function GET(req: NextRequest) {
       .from("v_shift_instances_resolved")
       .select("shift_instance_id, starts_at, ends_at")
       .lt("starts_at", toISO)
-      .gt("ends_at", fromISO);
+      .gt("ends_at", fromISO)
+      .eq("org_id", orgId);
 
     if (shiftsErr) throw shiftsErr;
 
@@ -203,7 +210,7 @@ export async function GET(req: NextRequest) {
         line.id,
         fromISO,
         toISO,
-        orgId,
+        null, // la línea ya está validada contra la org
         plantId,
         segLimit
       );
@@ -213,7 +220,7 @@ export async function GET(req: NextRequest) {
           line.id,
           fromISO,
           toISO,
-          orgId,
+          null, // la línea ya está validada contra la org
           plantId,
           segLimit,
           "speed_segments"
@@ -279,7 +286,7 @@ export async function GET(req: NextRequest) {
       line.id,
       fromISO,
       toISO,
-      orgId,
+      null, // la línea ya está validada contra la org
       plantId,
       segLimit
     );
@@ -289,7 +296,7 @@ export async function GET(req: NextRequest) {
         line.id,
         fromISO,
         toISO,
-        orgId,
+        null, // la línea ya está validada contra la org
         plantId,
         segLimit,
         "speed_segments"

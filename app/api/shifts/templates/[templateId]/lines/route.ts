@@ -1,5 +1,6 @@
 ﻿// app/api/shifts/templates/[templateId]/lines/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 type LineRow = { id: string; plant_id: string | null; org_id: string | null };
@@ -45,6 +46,9 @@ export async function POST(
   ctx: { params: { templateId: string } }
 ) {
   try {
+    const access = await requireOrg();
+    if (access.ok === false) return access.response;
+
     const { templateId } = ctx.params;
 
     if (!templateId || typeof templateId !== "string") {
@@ -65,6 +69,7 @@ export async function POST(
       .from("shift_templates")
       .select("id, org_id, plant_id")
       .eq("id", templateId)
+      .eq("org_id", access.orgId)
       .eq("is_active", true)
       .single<TemplateRow>();
 

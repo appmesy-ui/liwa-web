@@ -5,6 +5,7 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 function admin() {
@@ -82,7 +83,9 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
 
-    const orgIdFilter = searchParams.get("org_id");
+    const access = await requireOrg(searchParams.get("org_id"));
+    if (access.ok === false) return access.response;
+    const orgId = access.orgId;
     const plantFilter = searchParams.get("plant_id");
     const nowParam = searchParams.get("now"); // opcional para pruebas
 
@@ -109,10 +112,10 @@ export async function GET(req: NextRequest) {
       )
       .lte("starts_at", nowIso)
       .gt("ends_at", nowIso)
+      .eq("org_id", orgId)
       .order("starts_at", { ascending: false })
       .limit(1);
 
-    if (orgIdFilter) shiftQ = shiftQ.eq("org_id", orgIdFilter);
     if (plantFilter) shiftQ = shiftQ.eq("plant_id", plantFilter);
 
     const { data: shiftRows, error: errShift } = (await shiftQ) as any;
@@ -186,7 +189,8 @@ export async function GET(req: NextRequest) {
     // 4) Cargar líneas para códigos L1, L2...
     const { data: lineRows, error: errLines } = await supabase
       .from("lines")
-      .select("id, code");
+      .select("id, code")
+      .eq("org_id", orgId);
 
     if (errLines) {
       console.error("Error loading lines in live-kpis:", errLines);

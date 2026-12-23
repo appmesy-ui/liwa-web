@@ -1,5 +1,6 @@
 // app/api/shifts/active/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { requireIngestOrgs } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -33,6 +34,15 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(
         { ok: false, error: "org_id y plant_id son obligatorios." },
         { status: 400 }
+      );
+    }
+
+    const access = await requireIngestOrgs(req);
+    if (access.ok === false) return access.response;
+    if (!access.orgIds.includes(orgId)) {
+      return NextResponse.json(
+        { ok: false, error: "Sin acceso a esa organización." },
+        { status: 403 }
       );
     }
 
