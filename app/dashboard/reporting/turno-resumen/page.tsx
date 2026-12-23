@@ -5,39 +5,9 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import { formatPlantDateTime } from "@/lib/plant-time";
+import { summarizeMachineShiftRows, type TurnoResumenRow, type TurnoResumenSummary } from "@/lib/machine-shift-report";
 
 /* ==== Tipos de datos (API nuevo reporting) ==== */
-type TurnoResumenRow = {
-  plant_id: string;
-  line_code: string;
-  shift_start: string;
-  shift_end: string;
-  availability: number;
-  performance: number;
-  quality: number;
-  oee: number;
-  units_total: number;
-  units_good: number;
-  units_scrap: number;
-  planned_runtime_min: number | null;
-  run_time_min: number | null;
-  downtime_min: number | null;
-};
-
-type TurnoResumenSummary = {
-  total_shifts: number;
-  avg_availability: number | null;
-  avg_performance: number | null;
-  avg_quality: number | null;
-  avg_oee: number | null;
-  total_units_total: number;
-  total_units_good: number;
-  total_units_scrap: number;
-  total_planned_runtime_min: number;
-  total_run_time_min: number;
-  total_downtime_min: number;
-};
-
 type TurnoResumenResponse = {
   ok: boolean;
   error?: string | null;
@@ -75,7 +45,6 @@ export default function TurnoResumenReportPage() {
 
   // Resultado
   const [rows, setRows] = useState<TurnoResumenRow[]>([]);
-  const [summary, setSummary] = useState<TurnoResumenSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasTried, setHasTried] = useState(false);
@@ -210,7 +179,6 @@ export default function TurnoResumenReportPage() {
     setHasTried(true);
     setError(null);
     setRows([]);
-    setSummary(null);
     setReportTimezone(null);
 
     try {
@@ -259,11 +227,9 @@ export default function TurnoResumenReportPage() {
       }
 
       const apiRows = json.rows ?? [];
-      const apiSummary = json.summary ?? null;
 
       setReportTimezone(json.filters?.timezone ?? plant.timezone);
       setRows(apiRows);
-      setSummary(apiSummary);
     } catch (err: any) {
       console.error("Error al cargar resumen de turnos:", err);
       setError(err?.message || "Error de red al cargar el informe.");
@@ -287,18 +253,22 @@ export default function TurnoResumenReportPage() {
       "plant_id",
       "plant_timezone",
       "line_code",
+      "shift_instance_id",
+      "production_machine_count",
       "shift_start",
       "shift_end",
-      "availability",
-      "performance",
-      "quality",
-      "oee",
-      "units_good",
-      "units_scrap",
-      "units_total",
-      "planned_runtime_min",
-      "run_time_min",
-      "downtime_min",
+      "availability_machine_aggregate_provisional",
+      "performance_machine_aggregate_provisional",
+      "quality_machine_aggregate_provisional",
+      "oee_machine_aggregate_provisional",
+      "units_good_machine_counts",
+      "units_scrap_machine_counts",
+      "units_total_machine_counts",
+      "planned_machine_min",
+      "run_machine_min",
+      "nonrun_machine_min",
+      "recorded_unplanned_machine_stop_min",
+      "recorded_unplanned_machine_event_count",
     ];
 
     const linesCsv = visibleRows.map((r) =>
@@ -306,6 +276,8 @@ export default function TurnoResumenReportPage() {
         r.plant_id,
         reportTimezone ?? plant?.timezone ?? "",
         r.line_code,
+        r.shift_instance_id,
+        r.production_machine_count,
         r.shift_start,
         r.shift_end,
         r.availability,
@@ -315,9 +287,11 @@ export default function TurnoResumenReportPage() {
         r.units_good,
         r.units_scrap,
         r.units_total,
-        r.planned_runtime_min ?? "",
-        r.run_time_min ?? "",
-        r.downtime_min ?? "",
+        r.planned_machine_min,
+        r.run_machine_min,
+        r.nonrun_machine_min,
+        r.recorded_unplanned_machine_stop_min,
+        r.recorded_unplanned_machine_event_count,
       ]
         .map((value) => {
           const str = String(value);
@@ -362,8 +336,8 @@ export default function TurnoResumenReportPage() {
   }
 
   function formatMinutes(value?: number | null) {
-    if (value === null || value === undefined) return "-- min";
-    return `${value.toFixed(1)} min`;
+    if (value === null || value === undefined) return "—";
+    return `${value.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} min·máq`;
   }
 
   function progressWidth(value?: number | null) {
@@ -384,6 +358,8 @@ export default function TurnoResumenReportPage() {
     rows.length && selectedLineCodes.length
       ? rows.filter((r) => selectedLineCodes.includes(r.line_code))
       : rows;
+  // Las tarjetas resumen exactamente las mismas filas que el detalle y el CSV.
+  const summary = hasTried && !error && !loading ? summarizeMachineShiftRows(visibleRows) : null;
 
   return (
     <main className="liwa-page w-full px-5 py-8">
@@ -402,12 +378,10 @@ export default function TurnoResumenReportPage() {
         {/* Cabecera */}
         <header className="space-y-2">
           <h1 className="text-2xl font-semibold tracking-tight">
-            Informe de turno – Resumen global
+            Informe de turno – Resumen de máquinas
           </h1>
           <p className="text-sm text-slate-400">
-            Resumen global de turnos por línea en un rango de fechas (A, P, Q,
-            OEE, unidades producidas, scrap y tiempos clave). Pensado como
-            dataset de trabajo para descargar a Excel y analizar por turno/línea.
+            Agregados de máquinas por turno y línea. Los indicadores A/P/Q/OEE y el conteo de unidades son provisionales; no representan aún el flujo ni el OEE de la línea.
           </p>
         </header>
 
@@ -557,15 +531,15 @@ export default function TurnoResumenReportPage() {
         <section className="grid gap-4 md:grid-cols-4">
           {[
             {
-              label: "Disponibilidad promedio",
+              label: "Disponibilidad agregada",
               key: "avg_availability" as const,
             },
             {
-              label: "Rendimiento promedio",
+              label: "Rendimiento agregado",
               key: "avg_performance" as const,
             },
-            { label: "Calidad promedio", key: "avg_quality" as const },
-            { label: "OEE promedio", key: "avg_oee" as const },
+            { label: "Calidad agregada", key: "avg_quality" as const },
+            { label: "OEE agregado (provisional)", key: "avg_oee" as const },
           ].map(({ label, key }) => {
             const value = summary ? summary[key] : undefined;
             return (
@@ -588,17 +562,14 @@ export default function TurnoResumenReportPage() {
           })}
         </section>
 
-        {/* Producción agregada del rango */}
+        {/* Producción y tiempos de máquinas */}
         <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 md:p-5 space-y-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-200 mb-1">
               Producción agregada del rango
             </h2>
             <p className="text-xs text-slate-400">
-              Unidades totales, unidades buenas, scrap y tiempos agregados de
-              todos los turnos devueltos por el informe. Esto resume el rango
-              completo que luego puedes desglosar en la tabla de detalle o en
-              Excel.
+              Conteos sumados de máquinas con producción; una misma pieza puede contarse en varias estaciones. Los tiempos se expresan en minutos-máquina (min·máq), no en minutos de línea.
             </p>
           </div>
 
@@ -623,32 +594,43 @@ export default function TurnoResumenReportPage() {
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-4">
             <div className="rounded-xl border border-white/10 bg-slate-950/70 p-4">
               <div className="text-xs text-slate-400">
-                Tiempo planificado (suma)
+                Planificado (máquinas)
               </div>
               <div className="mt-1 text-lg font-semibold">
-                {formatMinutes(summary?.total_planned_runtime_min)}
+                {formatMinutes(summary?.total_planned_machine_min)}
               </div>
             </div>
             <div className="rounded-xl border border-white/10 bg-slate-950/70 p-4">
               <div className="text-xs text-slate-400">
-                Tiempo en marcha (suma)
+                En marcha (máquinas)
               </div>
               <div className="mt-1 text-lg font-semibold">
-                {formatMinutes(summary?.total_run_time_min)}
+                {formatMinutes(summary?.total_run_machine_min)}
               </div>
             </div>
             <div className="rounded-xl border border-white/10 bg-slate-950/70 p-4">
               <div className="text-xs text-slate-400">
-                Tiempo parado (suma)
+                Sin marcha según producción
               </div>
               <div className="mt-1 text-lg font-semibold">
-                {formatMinutes(summary?.total_downtime_min)}
+                {formatMinutes(summary?.total_nonrun_machine_min)}
               </div>
+            </div>
+            <div className="rounded-xl border border-emerald-500/30 bg-slate-950/70 p-4">
+              <div className="text-xs text-slate-400">Paros registrados no planificados</div>
+              <div className="mt-1 text-lg font-semibold">{formatMinutes(summary?.total_recorded_unplanned_machine_stop_min)}</div>
+              <div className="text-xs text-slate-400">{formatNumber(summary?.total_recorded_unplanned_machine_event_count)} eventos cerrados y asociados</div>
             </div>
           </div>
+          <p className="text-xs text-slate-400">
+            Sin marcha = planificado menos marcha reportada; puede incluir ausencia de datos.
+            Paros registrados = eventos cerrados marcados no planificados, recortados al turno asociado
+            y unidos por máquina cuando se solapan. Excluye eventos abiertos y sin turno.
+            No equivale al paro de línea.
+          </p>
         </section>
 
         {/* Tabla de detalle por turno y línea (dataset para Excel) */}
@@ -660,9 +642,7 @@ export default function TurnoResumenReportPage() {
                   Detalle por turno y línea
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Una fila por turno y línea dentro del rango seleccionado.
-                  Este es el dataset que luego podrás exportar a Excel para
-                  seguir trabajando (pivots, gráficos, etc.).
+                  Una fila por turno y línea, con tiempos acumulados de máquinas y paros registrados, en min·máq.
                 </p>
               </div>
               <div className="text-xs text-slate-500">
@@ -693,7 +673,7 @@ export default function TurnoResumenReportPage() {
                     <th className="px-3 py-2 text-right font-medium">
                       Calidad
                     </th>
-                    <th className="px-3 py-2 text-right font-medium">OEE</th>
+                    <th className="px-3 py-2 text-right font-medium">OEE agregado</th>
                     <th className="px-3 py-2 text-right font-medium">
                       U. buenas
                     </th>
@@ -703,18 +683,17 @@ export default function TurnoResumenReportPage() {
                     <th className="px-3 py-2 text-right font-medium">
                       U. totales
                     </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      Run (min)
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      Paro (min)
-                    </th>
+                    <th className="px-3 py-2 text-right font-medium">Máquinas con producción</th>
+                    <th className="px-3 py-2 text-right font-medium">Planificado</th>
+                    <th className="px-3 py-2 text-right font-medium">Marcha</th>
+                    <th className="px-3 py-2 text-right font-medium">Sin marcha</th>
+                    <th className="px-3 py-2 text-right font-medium">Paros registrados</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80">
-                  {visibleRows.map((r, idx) => (
+                  {visibleRows.map((r) => (
                     <tr
-                      key={`${r.plant_id}-${r.line_code}-${r.shift_start}-${idx}`}
+                      key={`${r.shift_instance_id}-${r.line_code}`}
                     >
                       <td className="px-3 py-2 font-mono text-emerald-200">
                         {r.line_code}
@@ -747,10 +726,13 @@ export default function TurnoResumenReportPage() {
                         {formatNumber(r.units_total)}
                       </td>
                       <td className="px-3 py-2 text-right">
-                        {formatMinutes(r.run_time_min)}
+                        {formatNumber(r.production_machine_count)}
                       </td>
-                      <td className="px-3 py-2 text-right">
-                        {formatMinutes(r.downtime_min)}
+                      <td className="px-3 py-2 text-right">{formatMinutes(r.planned_machine_min)}</td>
+                      <td className="px-3 py-2 text-right">{formatMinutes(r.run_machine_min)}</td>
+                      <td className="px-3 py-2 text-right">{formatMinutes(r.nonrun_machine_min)}</td>
+                      <td className="px-3 py-2 text-right text-emerald-300">
+                        {formatMinutes(r.recorded_unplanned_machine_stop_min)}
                       </td>
                     </tr>
                   ))}
