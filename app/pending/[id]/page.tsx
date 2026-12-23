@@ -4,11 +4,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { formatPlantDateTime } from "@/lib/plant-time";
 
 // Tipos de la API
 type TaxTree = { id: string; name: string; requires_detail: boolean | null; children: TaxTree[] };
 type EventRow = {
   id: string;
+  startup_gap?: boolean;
+  plant_timezone?: string | null;
   line_id: string | null;
   machine_id: string | null;
   taxonomy_node_id: string | null;
@@ -24,11 +27,6 @@ type EventRow = {
 const norm = (s: string | null | undefined) =>
   (s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-function fmt(ts: string | null) {
-  if (!ts) return "—";
-  const d = new Date(ts);
-  return d.toLocaleString();
-}
 
 export default function Page({ params }: { params: { id: string } }) {
   const router = useRouter();
@@ -219,7 +217,7 @@ export default function Page({ params }: { params: { id: string } }) {
               >
                 ✕
               </button>
-              <div className="text-base md:text-lg font-semibold">Clasificar paro</div>
+              <div className="text-base md:text-lg font-semibold">{event?.startup_gap ? "Clasificar arranque tardío" : "Clasificar paro"}</div>
               <div className="ml-auto hidden md:block">
                 <Link
                   href="/"
@@ -265,7 +263,7 @@ export default function Page({ params }: { params: { id: string } }) {
                 {/* Datos del evento */}
                 <div className="grid md:grid-cols-3 gap-3">
                   <StatCard label="Línea" value={event.line_name ?? "—"} />
-                  <StatCard label="Máquina" value={event.machine_name ?? "—"} />
+                  <StatCard label="Ámbito" value={event.startup_gap ? "Línea completa" : event.machine_name ?? "—"} />
                   <StatCard
                     label="Duración"
                     value={
@@ -276,10 +274,11 @@ export default function Page({ params }: { params: { id: string } }) {
                   />
                 </div>
                 <div className="grid md:grid-cols-2 gap-3">
-                  <StatCard label="Inicio" value={fmt(event.started_at)} />
-                  <StatCard label="Fin" value={fmt(event.ended_at)} />
+                  <StatCard label="Inicio" value={formatPlantDateTime(event.started_at,event.plant_timezone)} />
+                  <StatCard label="Fin" value={formatPlantDateTime(event.ended_at,event.plant_timezone)} />
                 </div>
 
+                {event.startup_gap && <p className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-200">Tiempo sin marcha observada desde el inicio del turno. Confirma la causa o si faltaba telemetría.</p>}
                 {/* Stepper */}
                 <div className="flex items-center gap-2 text-xs text-slate-400">
                   <Step active={true}>Nivel 1</Step>

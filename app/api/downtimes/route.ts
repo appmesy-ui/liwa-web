@@ -32,10 +32,13 @@ export async function GET(req: NextRequest) {
   };
 
   try {
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 401 });
+    // Count and read from the RLS-protected events table.
     // 1) COUNT
     let countQ = supabase
       .schema("liwa")
-      .from("v_events_ui")
+      .from("events")
       .select("id", { count: "exact", head: true });
     countQ = applyFilters(countQ);
     const { error: countErr, count: totalCount } = await countQ;
@@ -44,7 +47,7 @@ export async function GET(req: NextRequest) {
     // 2) ROWS base
     let rowsQ = supabase
       .schema("liwa")
-      .from("v_events_ui")
+      .from("events")
       .select(
         `
         id,
@@ -53,9 +56,10 @@ export async function GET(req: NextRequest) {
         duration_s,
         line_id,
         machine_id,
-        level2,
-        level3,
-        status
+        plant_id,
+        startup_gap,
+        status,
+        classified_at
       `
       )
       .order("started_at", { ascending: false })
@@ -67,21 +71,24 @@ export async function GET(req: NextRequest) {
 
     const ids = (data ?? []).map((r: any) => r.id);
 
-    // 3) Traer status/ classified_at reales desde liwa.events
-    let statusById: Record<string, { status: string | null; classified_at: string | null }> = {};
+    // Labels from the existing view, restricted to IDs already visible under RLS.
+    const reasonById: Record<string, { level2: string | null; level3: string | null }> = {};
     if (ids.length > 0) {
-      const { data: evRows, error: evErr } = await supabase
-        .schema("liwa")
-        .from("events")
-        .select("id, status, classified_at")
-        .in("id", ids);
-      if (evErr) throw evErr;
-      for (const r of evRows ?? []) {
-        statusById[(r as any).id] = {
-          status: (r as any).status ?? null,
-          classified_at: (r as any).classified_at ?? null,
-        };
+      for (let i=0; i<ids.length; i+=100) {
+        const { data: labels, error: labelErr } = await supabase.schema("liwa")
+          .from("v_events_ui").select("id,level2,level3").in("id",ids.slice(i,i+100));
+        if (labelErr) throw labelErr;
+        for (const r of labels ?? []) reasonById[r.id] = r;
       }
+    }
+
+    const timezoneByPlant: Record<string, string | null> = {};
+    const plantIds = Array.from(new Set((data ?? []).map((r: any) => r.plant_id).filter(Boolean)));
+    if (plantIds.length) {
+      const { data: plants, error: plantErr } = await supabase.schema("liwa").from("plants")
+        .select("id,timezone").in("id",plantIds);
+      if (plantErr) throw plantErr;
+      for (const p of plants ?? []) timezoneByPlant[p.id] = p.timezone;
     }
 
     // 4) Labels (línea/ máquina)
@@ -118,14 +125,6 @@ export async function GET(req: NextRequest) {
 
     // 5) Map final (prioriza events.status)
     const rows = (data ?? []).map((r: any) => {
-      const ev = statusById[r.id] ?? { status: null, classified_at: null };
-      const stateFromEvents =
-        ev.status === "classified"
-          ? "classified"
-          : ev.status === "pending"
-          ? "pending"
-          : null;
-
       return {
         id: r.id,
         started_at: r.started_at,
@@ -135,22 +134,18 @@ export async function GET(req: NextRequest) {
         machine_id: r.machine_id ?? null,
         line_code: r.line_id ? (lineCodeById[r.line_id] ?? null) : null,
         machine_code: r.machine_id ? (machineCodeById[r.machine_id] ?? null) : null,
-        n2_name: r.level2 ?? null,
-        n3_name: r.level3 ?? null,
-        state:
-          stateFromEvents ??
-          (r.status === "classified"
-            ? "classified"
-            : r.status === "pending"
-            ? "pending"
-            : null),
-        classified_at: ev.classified_at ?? null,
+        startup_gap: r.startup_gap === true,
+        plant_timezone: timezoneByPlant[r.plant_id] ?? null,
+        n2_name: reasonById[r.id]?.level2 ?? null,
+        n3_name: reasonById[r.id]?.level3 ?? null,
+        state: r.status === "classified" || r.status === "pending" ? r.status : null,
+        classified_at: r.classified_at ?? null,
       };
     });
 
     return NextResponse.json({
       ok: true,
-      source: "liwa.v_events_ui + events + (lines,machines)",
+      source: "liwa.events (RLS) + labels",
       total_count: totalCount ?? 0,
       limit,
       offset,

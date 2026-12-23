@@ -47,7 +47,8 @@ export async function GET(req: NextRequest) {
       .eq("plant_id", plantId)
       .not("starts_at", "is", null)
       .lte("starts_at", now)
-      .gte("ends_at", now)
+      .gt("ends_at", now)
+      .order("starts_at", { ascending: false })
       .limit(1)
       .single();
 
