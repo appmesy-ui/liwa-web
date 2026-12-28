@@ -2,7 +2,7 @@
 "use client";
 
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
@@ -72,6 +72,10 @@ function friendlyPgError(e: any): string {
     return "Ya existe una máquina con ese nombre en esta línea.";
   if (msg.includes("machines_ideal_cycle_positive"))
     return "El ciclo ideal debe ser mayor que 0.";
+  if (msg.includes("shift_templates"))
+    return msg.includes("duplicate key value")
+      ? "Ya existe un turno con ese nombre en esta planta."
+      : e?.message;
   if (msg.includes("duplicate key value"))
     return "Ya existe un registro con esos datos.";
   return e?.message ?? "Ocurrió un error.";
@@ -1099,7 +1103,9 @@ function ShiftsTab({
   const [orgId, setOrgId] = useState<string | null>(null);
 
   // Plantillas de turno (UI)
-  const [templates, setTemplates] = useState<ShiftTemplate[]>([]);
+  const [templates, setTemplates] = useState<(ShiftTemplate & { plantId: string })[]>([]);
+  const [plants, setPlants] = useState<Plant[]>([]);
+  const [removeId, setRemoveId] = useState<string | null>(null);
   const [q, setQ] = useState("");
 
   // Carga inicial desde BD
@@ -1114,7 +1120,7 @@ function ShiftsTab({
   const [nName, setNName] = useState("");
   const [nStart, setNStart] = useState("06:00");
   const [nDur, setNDur] = useState("480");
-  const [nOver, setNOver] = useState(false);
+  const [nPlantId, setNPlantId] = useState("");
 
   // Editar plantilla
   const [editOpen, setEditOpen] = useState(false);
@@ -1125,7 +1131,6 @@ function ShiftsTab({
   const [eName, setEName] = useState("");
   const [eStart, setEStart] = useState("06:00");
   const [eDur, setEDur] = useState("480");
-  const [eOver, setEOver] = useState(false);
 
   function computeStartEnd(hhmm: string, durationMinutes: number) {
     const [hStr, mStr] = hhmm.split(":");
@@ -1205,6 +1210,16 @@ function ShiftsTab({
         setOrgId(oid);
 
         if (oid) {
+          const { data: prows, error: pErr } = await sb
+            .schema("liwa")
+            .from("plants")
+            .select("id, name")
+            .eq("org_id", oid)
+            .order("name");
+          if (pErr) throw pErr;
+          if (!mounted) return;
+          setPlants(prows ?? []);
+          if ((prows ?? []).length === 1) setNPlantId(prows[0].id);
           await loadTemplatesFromDb(oid);
         } else {
           setTemplates([]);
@@ -1234,7 +1249,7 @@ function ShiftsTab({
         .schema("liwa")
         .from("shift_templates")
         .select(
-          "id, org_id, code, name, starts_at, ends_at, is_active, created_at"
+          "id, org_id, plant_id, code, name, starts_at, ends_at, is_active, created_at"
         )
         .eq("org_id", oid)
         .eq("is_active", true)
@@ -1242,20 +1257,21 @@ function ShiftsTab({
 
       if (error) throw error;
 
-      const mapped: ShiftTemplate[] =
+      const mapped =
         (data ?? []).map((t: any) => {
           const starts_at: string = t.starts_at;
           const ends_at: string = t.ends_at;
           const { durationMin, overnight, startHHmm } =
             computeDurationFromTimes(starts_at, ends_at);
           return {
-            id: t.id,
-            org_id: t.org_id,
+            id: t.id as string,
+            org_id: t.org_id as string,
+            plantId: t.plant_id as string,
             code: t.code ?? "",
             name: t.name ?? "",
             startHHmm,
             durationMin,
-            tz: "local",
+            tz: "local" as const,
             overnight,
           };
         }) ?? [];
@@ -1286,7 +1302,6 @@ function ShiftsTab({
     setEName(t.name);
     setEStart(t.startHHmm);
     setEDur(String(t.durationMin));
-    setEOver(Boolean(t.overnight));
     setEditErr(null);
     setEditOpen(true);
   }
@@ -1295,6 +1310,11 @@ function ShiftsTab({
     e.preventDefault();
     if (!orgId) {
       setNewErr("No se pudo determinar tu organización.");
+      return;
+    }
+
+    if (!nPlantId) {
+      setNewErr("Selecciona una planta.");
       return;
     }
 
@@ -1314,7 +1334,9 @@ function ShiftsTab({
     }
     if (
       templates.some(
-        (t) => t.code.toLowerCase() === nCode.trim().toLowerCase()
+        (t) =>
+          t.plantId === nPlantId &&
+          t.code.toLowerCase() === nCode.trim().toLowerCase()
       )
     ) {
       setNewErr("Código duplicado.");
@@ -1329,30 +1351,32 @@ function ShiftsTab({
     setNewErr(null);
     setCreating(true);
     try {
-      const { error } = await sb
-        .schema("liwa")
-        .from("shift_templates")
-        .insert({
-          org_id: orgId,
-          code: nCode.trim(),
-          name: nName.trim(),
-          starts_at,
-          ends_at,
-          is_active: true,
-        });
+      const table = () => sb.schema("liwa").from("shift_templates");
+      const values = { code: nCode.trim(), name: nName.trim(), starts_at, ends_at, is_active: true };
 
-      if (error) throw error;
+      // El nombre es único por planta también entre los eliminados: si existe, se recupera.
+      const { data: revived, error: rErr } = await table()
+        .update(values)
+        .eq("org_id", orgId)
+        .eq("plant_id", nPlantId)
+        .eq("name", values.name)
+        .eq("is_active", false)
+        .select("id");
+      if (rErr) throw rErr;
+      if (!revived?.length) {
+        const { error } = await table().insert({ org_id: orgId, plant_id: nPlantId, ...values });
+        if (error) throw error;
+      }
 
       setNewOpen(false);
       setNCode("");
       setNName("");
       setNStart("06:00");
       setNDur(String(durationMinutes));
-      setNOver(false);
 
       await loadTemplatesFromDb(orgId);
     } catch (e: any) {
-      setNewErr(e?.message ?? "Error al crear plantilla.");
+      setNewErr(friendlyPgError(e));
     } finally {
       setCreating(false);
     }
@@ -1384,6 +1408,7 @@ function ShiftsTab({
       templates.some(
         (t) =>
           t.id !== eId &&
+          t.plantId === templates.find((x) => x.id === eId)?.plantId &&
           t.code.toLowerCase() === eCode.trim().toLowerCase()
       )
     ) {
@@ -1417,7 +1442,7 @@ function ShiftsTab({
       setEDur(String(durationMinutes));
       await loadTemplatesFromDb(orgId);
     } catch (er: any) {
-      setEditErr(er?.message ?? "Error al guardar plantilla.");
+      setEditErr(friendlyPgError(er));
     } finally {
       setSaving(false);
     }
@@ -1425,18 +1450,15 @@ function ShiftsTab({
 
   async function removeTemplate(id: string) {
     if (!orgId) return;
-    try {
-      await sb
-        .schema("liwa")
-        .from("shift_templates")
-        .update({ is_active: false })
-        .eq("id", id)
-        .eq("org_id", orgId);
-
-      await loadTemplatesFromDb(orgId);
-    } catch {
-      // ignore
-    }
+    setRemoveId(null);
+    const { error } = await sb
+      .schema("liwa")
+      .from("shift_templates")
+      .update({ is_active: false })
+      .eq("id", id)
+      .eq("org_id", orgId);
+    if (error) setLoadErr(friendlyPgError(error));
+    else await loadTemplatesFromDb(orgId);
   }
 
   return (
@@ -1487,16 +1509,33 @@ function ShiftsTab({
                   <td>{t.durationMin}</td>
                   <td>{t.overnight ? "Sí" : "No"}</td>
                   <td className="text-right">
-                    <button className="link" onClick={() => openEdit(t)}>
-                      Editar
-                    </button>
-                    <span className="mx-1 text-slate-600">/</span>
-                    <button
-                      className="link"
-                      onClick={() => removeTemplate(t.id)}
-                    >
-                      Eliminar
-                    </button>
+                    {removeId === t.id ? (
+                      <>
+                        <span className="mr-2 text-slate-300">
+                          ¿Eliminar? Los turnos ya creados se conservan.
+                        </span>
+                        <button
+                          className="text-red-400 hover:text-red-300"
+                          onClick={() => removeTemplate(t.id)}
+                        >
+                          Sí, eliminar
+                        </button>
+                        <span className="mx-1 text-slate-600">/</span>
+                        <button className="link" onClick={() => setRemoveId(null)}>
+                          Cancelar
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button className="link" onClick={() => openEdit(t)}>
+                          Editar
+                        </button>
+                        <span className="mx-1 text-slate-600">/</span>
+                        <button className="link" onClick={() => setRemoveId(t.id)}>
+                          Eliminar
+                        </button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -1510,6 +1549,22 @@ function ShiftsTab({
             onClose={() => setNewOpen(false)}
           >
             <form onSubmit={createTemplate} className="space-y-3">
+              {plants.length > 1 && (
+                <Field label="Planta">
+                  <select
+                    value={nPlantId}
+                    onChange={(e) => setNPlantId(e.target.value)}
+                    className="input"
+                  >
+                    <option value="">— Selecciona —</option>
+                    {plants.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
               <Field label="Código">
                 <input
                   value={nCode}
@@ -1548,20 +1603,7 @@ function ShiftsTab({
                   />
                 </Field>
               </div>
-              <div className="flex items-center gap-2">
-                <input
-                  id="overnight-n"
-                  type="checkbox"
-                  checked={nOver}
-                  onChange={(e) => setNOver(e.target.checked)}
-                />
-                <label
-                  htmlFor="overnight-n"
-                  className="text-sm text-slate-300"
-                >
-                  Cruza medianoche (solo informativo en UI)
-                </label>
-              </div>
+              <ShiftEnd start={nStart} duration={nDur} />
               {newErr && (
                 <div className="text-xs text-red-400">{newErr}</div>
               )}
@@ -1610,20 +1652,10 @@ function ShiftsTab({
                   />
                 </Field>
               </div>
-              <div className="flex items-center gap-2">
-                <input
-                  id="overnight-e"
-                  type="checkbox"
-                  checked={eOver}
-                  onChange={(e) => setEOver(e.target.checked)}
-                />
-                <label
-                  htmlFor="overnight-e"
-                  className="text-sm text-slate-300"
-                >
-                  Cruza medianoche (solo informativo en UI)
-                </label>
-              </div>
+              <ShiftEnd start={eStart} duration={eDur} />
+              <p className="text-xs text-slate-400">
+                Si cambias la hora, los turnos que ya están en el calendario conservan la suya.
+              </p>
               {editErr && (
                 <div className="text-xs text-red-400">{editErr}</div>
               )}
@@ -1634,8 +1666,22 @@ function ShiftsTab({
       </div>
 
       {/* Panel de asignación de líneas (BD) */}
-      <AssignLinesPanel />
+      <AssignLinesPanel key={templates.map((t) => t.id).join()} />
     </div>
+  );
+}
+
+function ShiftEnd({ start, duration }: { start: string; duration: string }) {
+  const minutes = Number(duration);
+  if (!validHHmm(start) || !(minutes >= 1 && minutes <= 1439)) return null;
+  const [h, m] = start.split(":").map(Number);
+  const end = h * 60 + m + Math.floor(minutes);
+  const clock = `${String(Math.floor(end / 60) % 24).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+  return (
+    <p className="text-xs text-slate-400">
+      Termina a las {clock}
+      {end >= 24 * 60 ? " del día siguiente" : ""}.
+    </p>
   );
 }
 
@@ -1648,6 +1694,7 @@ function AssignLinesPanel() {
   const [lines, setLines] = useState<
     Array<{ id: string; code: string; name: string; plant_id: string }>
   >([]);
+  const [assigned, setAssigned] = useState<Record<string, string[]>>({});
   const [templateId, setTemplateId] = useState<string>("");
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1658,7 +1705,7 @@ function AssignLinesPanel() {
     (async () => {
       try {
         setLoading(true);
-        const [{ data: tpls }, { data: lns }] = await Promise.all([
+        const [{ data: tpls, error: e1 }, { data: lns, error: e2 }, { data: links, error: e3 }] = await Promise.all([
           supabase
             .schema("liwa")
             .from("shift_templates")
@@ -1671,12 +1718,23 @@ function AssignLinesPanel() {
             .select("id,code,name,plant_id")
             .eq("is_active", true)
             .order("code"),
+          supabase
+            .schema("liwa")
+            .from("shift_template_lines")
+            .select("template_id,line_id"),
         ]);
         if (!mounted) return;
+        if (e1 || e2 || e3) throw e1 || e2 || e3;
+        const current: Record<string, string[]> = {};
+        for (const l of links ?? []) (current[l.template_id] ??= []).push(l.line_id);
+        setAssigned(current);
         setTemplates(tpls ?? []);
         setLines(lns ?? []);
-        if ((tpls ?? []).length) setTemplateId((tpls ?? [])[0].id);
-        if ((lns ?? []).length) setSelected([(lns ?? [])[0].id]);
+        const first = tpls?.[0]?.id;
+        if (first) {
+          setTemplateId(first);
+          setSelected(current[first] ?? []);
+        }
       } catch (e: any) {
         setMsg(`Error cargando datos: ${e?.message || e}`);
       } finally {
@@ -1687,6 +1745,15 @@ function AssignLinesPanel() {
       mounted = false;
     };
   }, []);
+
+  const plantId = templates.find((t) => t.id === templateId)?.plant_id;
+  const plantLines = lines.filter((l) => l.plant_id === plantId);
+
+  function choose(id: string) {
+    setTemplateId(id);
+    setSelected(assigned[id] ?? []);
+    setMsg("");
+  }
 
   const toggle = (id: string) =>
     setSelected((prev) =>
@@ -1699,13 +1766,16 @@ function AssignLinesPanel() {
       const res = await fetch(`/api/shifts/templates/${templateId}/lines`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lineIds: selected }),
+        body: JSON.stringify({
+          lineIds: selected.filter((id) => plantLines.some((l) => l.id === id)),
+        }),
       });
       const j = await res.json();
       if (!j.ok) throw new Error(j.error || "Error guardando");
       const a = j.result?.[0]?.added_cnt ?? 0;
       const r = j.result?.[0]?.removed_cnt ?? 0;
-      setMsg(`OK ✓ (añadidas: ${a}, quitadas: ${r})`);
+      setAssigned((prev) => ({ ...prev, [templateId]: selected }));
+      setMsg(`Guardado. Líneas añadidas: ${a}, quitadas: ${r}.`);
     } catch (e: any) {
       setMsg(`Error: ${e.message || e}`);
     }
@@ -1714,8 +1784,11 @@ function AssignLinesPanel() {
   return (
     <div className="rounded-2xl border border-neutral-800 p-4 space-y-4">
       <div className="text-sm font-semibold">
-        Asignar líneas a plantilla (BD)
+        Líneas habituales de cada turno
       </div>
+      <p className="text-xs opacity-70">
+        Es lo que el calendario propone al crear el turno. No cambia los turnos ya creados.
+      </p>
       {loading ? (
         <div className="text-sm opacity-70">Cargando…</div>
       ) : (
@@ -1724,7 +1797,7 @@ function AssignLinesPanel() {
           <select
             className="w-full rounded-lg border border-neutral-700 bg-transparent p-2"
             value={templateId}
-            onChange={(e) => setTemplateId(e.target.value)}
+            onChange={(e) => choose(e.target.value)}
           >
             {templates.map((t) => (
               <option key={t.id} value={t.id}>
@@ -1735,13 +1808,14 @@ function AssignLinesPanel() {
 
           <div className="text-xs opacity-70">Líneas</div>
           <div className="grid grid-cols-2 gap-2">
-            {lines.map((l) => (
+            {plantLines.map((l) => (
               <label
                 key={l.id}
                 className="flex items-center gap-2 rounded-lg border border-neutral-800 p-2"
               >
                 <input
                   type="checkbox"
+                  className="!w-auto"
                   checked={selected.includes(l.id)}
                   onChange={() => toggle(l.id)}
                 />
@@ -1757,7 +1831,7 @@ function AssignLinesPanel() {
             disabled={!templateId}
             className="rounded-xl border border-emerald-600 px-3 py-2 text-sm hover:bg-emerald-600/10 disabled:opacity-50"
           >
-            Guardar líneas de la plantilla
+            Guardar líneas
           </button>
 
           <div className="text-xs opacity-70">{msg}</div>
@@ -1832,6 +1906,18 @@ function CalendarTab({
   const [newTemplateId, setNewTemplateId] = useState<string>("");
   const [modalScope, setModalScope] = useState<"plant" | "lines">("plant");
   const [modalLineIds, setModalLineIds] = useState<string[]>([]);
+
+  // Repetición y confirmación de borrado
+  const [templateLines, setTemplateLines] = useState<Record<string, string[]>>({});
+  const [repeatOn, setRepeatOn] = useState(false);
+  const [repeatUntil, setRepeatUntil] = useState("");
+  const [repeatDays, setRepeatDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+
+  // El resultado sale al final de la ventana: se lleva a la vista.
+  const showMessage = useCallback((el: HTMLDivElement | null) => {
+    el?.scrollIntoView({ block: "nearest" });
+  }, []);
 
   // Edición de plantillas por instancia
   const [editTemplates, setEditTemplates] =
@@ -2007,7 +2093,7 @@ function CalendarTab({
 
     (async () => {
       try {
-        const [{ data: tpls, error: tErr }, { data: lns, error: lErr }] =
+        const [{ data: tpls, error: tErr }, { data: lns, error: lErr }, { data: links, error: kErr }] =
           await Promise.all([
             sb
               .schema("liwa")
@@ -2024,8 +2110,17 @@ function CalendarTab({
               .eq("plant_id", plantId)
               .eq("is_active", true)
               .order("code"),
+            sb
+              .schema("liwa")
+              .from("shift_template_lines")
+              .select("template_id, line_id")
+              .eq("plant_id", plantId),
           ]);
         if (cancelled) return;
+        if (kErr) throw kErr;
+        const usual: Record<string, string[]> = {};
+        for (const l of links ?? []) (usual[l.template_id] ??= []).push(l.line_id);
+        setTemplateLines(usual);
         if (tErr) throw tErr;
         if (lErr) throw lErr;
 
@@ -2124,6 +2219,17 @@ function CalendarTab({
     setNewTemplateId("");
     setModalScope("plant");
     setModalLineIds([]);
+    setRepeatOn(false);
+    setRepeatUntil("");
+    setRepeatDays([1, 2, 3, 4, 5]);
+  }
+
+  // Propone las líneas habituales del turno; se pueden cambiar antes de guardar.
+  function chooseTemplate(id: string) {
+    setNewTemplateId(id);
+    const usual = (templateLines[id] ?? []).filter((x) => lines.some((l) => l.id === x));
+    setModalScope(usual.length ? "lines" : "plant");
+    setModalLineIds(usual);
   }
 
   function toggleLine(id: string) {
@@ -2136,6 +2242,7 @@ function CalendarTab({
     if (!iso) return;
     setSelectedDate(iso);
     setModalMsg("");
+    setConfirmId(null);
   }
 
   // Acciones API: crear / editar / borrar
@@ -2148,6 +2255,15 @@ function CalendarTab({
     }
     if (modalScope === "lines" && modalLineIds.length === 0) {
       setModalMsg("Selecciona al menos una línea.");
+      return;
+    }
+
+    if (repeatOn && (!repeatUntil || repeatUntil < selectedDate)) {
+      setModalMsg("Elige hasta qué fecha se repite.");
+      return;
+    }
+    if (repeatOn && repeatDays.length === 0) {
+      setModalMsg("Elige al menos un día de la semana.");
       return;
     }
 
@@ -2164,13 +2280,24 @@ function CalendarTab({
           template_id: newTemplateId,
           scope: modalScope,
           line_ids: modalScope === "lines" ? modalLineIds : [],
+          ...(repeatOn ? { until: repeatUntil, weekdays: repeatDays } : {}),
         }),
       });
       const j = await res.json();
       if (!res.ok || !j.ok) {
         throw new Error(j.error || "Error creando turno.");
       }
-      setModalMsg("Turno creado correctamente.");
+      const skipped = (j.skipped ?? []) as { date: string; reason: string }[];
+      setModalMsg(
+        [
+          j.created === 1 ? "Turno creado." : `${j.created} turnos creados.`,
+          skipped.length
+            ? `${skipped.length} ${skipped.length === 1 ? "día saltado" : "días saltados"}: ` +
+              skipped.slice(0, 5).map((s) => `${formatCalendarDate(s.date)} (${s.reason.replace(/\.$/, "")})`).join(", ") +
+              (skipped.length > 5 ? "…" : ".")
+            : "",
+        ].filter(Boolean).join(" ")
+      );
       resetNewTurnForm();
       await reloadCalendar();
     } catch (e: any) {
@@ -2217,21 +2344,25 @@ function CalendarTab({
     }
   }
 
-  async function handleDeleteShift(id: string) {
+  async function handleDeleteShift(id: string, following = false) {
     if (!plantId) return;
+    setConfirmId(null);
     setModalSaving(true);
     setModalMsg("Eliminando turno…");
     try {
       const res = await fetch("/api/shifts/calendar/instances", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
+        body: JSON.stringify({ id, following }),
       });
       const j = await res.json();
       if (!res.ok || !j.ok) {
         throw new Error(j.error || "Error eliminando turno.");
       }
-      setModalMsg("Turno eliminado.");
+      setModalMsg(
+        (j.deleted === 1 ? "Turno eliminado." : `${j.deleted} turnos eliminados.`) +
+          (j.kept ? ` ${j.kept} con datos se ${j.kept === 1 ? "ha conservado" : "han conservado"}.` : "")
+      );
       await reloadCalendar();
     } catch (e: any) {
       setModalMsg(e?.message ?? "Error eliminando turno.");
@@ -2465,12 +2596,40 @@ function CalendarTab({
                       </div>
                       <button
                         className="text-xs text-red-400 hover:text-red-300"
-                        onClick={() => handleDeleteShift(inst.id)}
+                        onClick={() => setConfirmId(inst.id)}
                         disabled={modalSaving}
                       >
                         Eliminar
                       </button>
                     </div>
+
+                    {confirmId === inst.id && (
+                      <div className="rounded-md border border-red-900 p-2 text-xs space-y-2">
+                        <div>¿Qué quieres eliminar? Los turnos con producción o paros no se borran.</div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            className="px-2 py-1 rounded-md border border-red-700 text-red-300 hover:bg-red-600/10"
+                            onClick={() => handleDeleteShift(inst.id)}
+                            disabled={modalSaving}
+                          >
+                            Solo este día
+                          </button>
+                          <button
+                            className="px-2 py-1 rounded-md border border-red-700 text-red-300 hover:bg-red-600/10"
+                            onClick={() => handleDeleteShift(inst.id, true)}
+                            disabled={modalSaving}
+                          >
+                            Este y los siguientes
+                          </button>
+                          <button
+                            className="px-2 py-1 rounded-md border border-slate-700"
+                            onClick={() => setConfirmId(null)}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-center">
                       <select
@@ -2522,7 +2681,7 @@ function CalendarTab({
                 <select
                   className="input"
                   value={newTemplateId}
-                  onChange={(e) => setNewTemplateId(e.target.value)}
+                  onChange={(e) => chooseTemplate(e.target.value)}
                 >
                   <option value="">— Selecciona —</option>
                   {templates.map((t) => (
@@ -2539,6 +2698,7 @@ function CalendarTab({
                     <input
                       type="radio"
                       name="scope"
+                      className="!w-auto"
                       value="plant"
                       checked={modalScope === "plant"}
                       onChange={() => setModalScope("plant")}
@@ -2549,6 +2709,7 @@ function CalendarTab({
                     <input
                       type="radio"
                       name="scope"
+                      className="!w-auto"
                       value="lines"
                       checked={modalScope === "lines"}
                       onChange={() => setModalScope("lines")}
@@ -2588,8 +2749,54 @@ function CalendarTab({
                 </div>
               )}
 
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  className="!w-auto"
+                  checked={repeatOn}
+                  onChange={(e) => setRepeatOn(e.target.checked)}
+                />
+                <span>Repetir este turno</span>
+              </label>
+              {repeatOn && (
+                <div className="space-y-2 rounded-md border border-slate-800 p-2">
+                  <div className="flex gap-1" role="group" aria-label="Días de la semana">
+                    {["L", "M", "X", "J", "V", "S", "D"].map((d, i) => {
+                      const on = repeatDays.includes(i + 1);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          aria-pressed={on}
+                          aria-label={["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"][i]}
+                          className={`h-8 w-8 rounded-md border text-xs ${
+                            on ? "border-sky-500 bg-sky-600 text-white" : "border-slate-700 text-slate-300"
+                          }`}
+                          onClick={() =>
+                            setRepeatDays((prev) =>
+                              on ? prev.filter((x) => x !== i + 1) : [...prev, i + 1]
+                            )
+                          }
+                        >
+                          {d}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Field label="Hasta (incluido, seis meses como máximo)">
+                    <input
+                      type="date"
+                      className="input"
+                      min={selectedDate}
+                      value={repeatUntil}
+                      onChange={(e) => setRepeatUntil(e.target.value)}
+                    />
+                  </Field>
+                </div>
+              )}
+
               {modalMsg && (
-                <div className="text-[11px] text-slate-400">
+                <div ref={showMessage} key={modalMsg} role="status" className="text-xs text-slate-200">
                   {modalMsg}
                 </div>
               )}
@@ -2617,9 +2824,7 @@ function CalendarTab({
               </div>
 
               <div className="text-[11px] text-slate-500 pt-1">
-                Esta vista actualiza <code>shift_instances</code> y{" "}
-                <code>shift_instance_lines</code>. Los turnos se usan
-                automáticamente por la ingesta de producción y paros.
+                La producción y los paros que lleguen se asignan solos al turno de su hora y su línea.
               </div>
             </div>
           </div>
@@ -2662,7 +2867,7 @@ function Modal({
 }) {
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
-      <div className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-950 p-4">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-4">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text_base font-semibold">{title}</h3>
           <button

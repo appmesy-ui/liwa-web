@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
+import { pickShift } from "../lib/shifts.ts";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.invalid";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only";
@@ -17,11 +18,12 @@ const stop = {
 // Imita la clave única de la base: misma máquina y mismo inicio.
 function load(orgIds = ["o1"]) {
   const rows = [];
-  const db = { from(table) {
+  const db = { from() {
     const f = {};
     const q = {
-      select() { return q; }, eq(k, v) { f[k] = v; return q; }, in() { return q; }, lte() { return q; }, gt() { return q; }, order() { return q; },
-      limit: async () => ({ error: null, data: table === "machines" ? [{ id: "m1", line_id: "l1" }] : [{ shift_instance_id: "s1" }] }),
+      select() { return q; }, eq(k, v) { f[k] = v; return q; }, in() { return q; }, lte() { return q; }, gt() { return q; },
+      order: async () => ({ error: null, data: [{ shift_instance_id: "s1", shift_instance_lines: [] }] }),
+      limit: async () => ({ error: null, data: [{ id: "m1", line_id: "l1" }] }),
       maybeSingle: async () => ({ error: null, data: rows.find((r) => r.machine_id === f.machine_id && r.started_at === f.started_at) ?? null }),
       insert: async (row) => {
         if (rows.some((r) => r.machine_id === row.machine_id && r.started_at === row.started_at)) return { error: { code: "23505" } };
@@ -31,8 +33,8 @@ function load(orgIds = ["o1"]) {
     };
     return q;
   } };
-  const POST = new Function("createClient", "NextResponse", "requireIngestOrgs", clean + "\nreturn POST;")(
-    () => db, { json: (body) => body }, async () => ({ ok: true, orgIds }));
+  const POST = new Function("pickShift", "createClient", "NextResponse", "requireIngestOrgs", clean + "\nreturn POST;")(
+    pickShift, () => db, { json: (body) => body }, async () => ({ ok: true, orgIds }));
   return { rows, send: (body) => POST({ json: async () => body }) };
 }
 
