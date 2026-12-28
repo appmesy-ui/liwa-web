@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+import { PLANNED_PRODUCTION, plannedSeconds } from "@/lib/planned-stops";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getReportPlant, ReportPlantError } from "@/lib/report-plant";
@@ -212,6 +213,21 @@ export async function GET(req: NextRequest) {
       codeByLine[l.id] = l.code;
     });
 
+    // Horario de producción por línea: los paros programados no cuentan, igual que al cerrar el turno.
+    const { data: windows, error: errWindows } = await supabase
+      .from("planned_windows")
+      .select("line_id, start_ts, end_ts")
+      .eq("org_id", plant.orgId)
+      .eq("motivo", PLANNED_PRODUCTION)
+      .in("line_id", Object.keys(codeByLine))
+      .lt("start_ts", activeShift.ends_at)
+      .gt("end_ts", activeShift.starts_at);
+    if (errWindows) throw errWindows;
+    const plannedByLine: Record<string, { start: number; end: number }[]> = {};
+    for (const w of (windows ?? []) as { line_id: string; start_ts: string; end_ts: string }[]) {
+      (plannedByLine[w.line_id] ??= []).push({ start: Date.parse(w.start_ts), end: Date.parse(w.end_ts) });
+    }
+
     // 5) Agregar por línea, recalculando Availability para la ventana [fromTs, toTs]
     const byLine = new Map<string, LineAgg>();
 
@@ -250,10 +266,11 @@ export async function GET(req: NextRequest) {
       agg.good += good;
       agg.scrap += scrap;
 
-      const plannedOverlapSec = elapsedSec;
+      const plannedOverlapSec = plannedSeconds(fromTs.getTime(), toTs.getTime(), plannedByLine[lineId] ?? []);
       if (plannedOverlapSec <= 0) continue;
 
-      const runTime = Number(rowAny.run_time_s ?? 0);
+      const reportedRun = Number(rowAny.run_time_s ?? 0);
+      const runTime = plannedByLine[lineId] ? Math.min(reportedRun, plannedOverlapSec) : reportedRun;
       const availabilityLive =
         plannedOverlapSec > 0 ? runTime / plannedOverlapSec : null;
 

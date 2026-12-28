@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import { formatPlantClock, formatPlantDateTime, formatCalendarDate, plantCalendarDate, requirePlantTimezone } from "@/lib/plant-time";
+import ShiftStops from "./ShiftStops";
 
 /* ==== Tipos ==== */
 type Plant = {
@@ -2666,6 +2667,12 @@ function CalendarTab({
                         Aplicar
                       </button>
                     </div>
+                    <ShiftStops
+                      key={inst.id + inst.starts_at + inst.ends_at}
+                      shiftId={inst.id}
+                      zone={inst.timezone ?? "UTC"}
+                      lines={lines}
+                    />
                   </div>
                 ))}
               </div>

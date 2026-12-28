@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import * as shifts from "../lib/shifts.ts";
 import { addCalendarDays, parseCalendarDate } from "../lib/plant-time.ts";
+import { stopTag } from "../lib/planned-stops.ts";
 
 const { pickShift, repeatDates, templateInterval, instantInterval, overlaps } = shifts;
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.invalid";
@@ -42,13 +43,13 @@ test("un turno guardado se compara en la hora de su planta", () => {
 
 // Ruta de borrado: production(id) y events(id) llegan incrustados en cada turno.
 function removal(found, { manager = true } = {}) {
-  const deleted = [];
+  const deleted = [], stops = [];
   const db = { from() {
     let removing = false;
     const q = {
       select() { return q; }, eq() { return q; }, gte() { return q; }, order() { return q; }, limit() { return q; },
       delete() { removing = true; return q; },
-      in(_, ids) { deleted.push(...ids); return q; },
+      in(key, ids) { (key === "id" ? deleted : stops).push(...ids); return q; },
       maybeSingle: async () => ({ data: { id: "s1", plant_id: "p1", template_id: "t1", shift_date: "2026-12-28" }, error: null }),
       then: (resolve) => resolve(removing ? { error: null } : { data: found, error: null }),
     };
@@ -57,13 +58,13 @@ function removal(found, { manager = true } = {}) {
   const clean = stripTypeScriptTypes(readFileSync("app/api/shifts/calendar/instances/route.ts", "utf8"), { mode: "strip" })
     .replace(/^import .*?;\s*$/gm, "").replace(/^export /gm, "");
   const env = {
-    ...shifts, addCalendarDays, parseCalendarDate,
+    ...shifts, addCalendarDays, parseCalendarDate, stopTag,
     createClient: () => ({ schema: () => db }),
     NextResponse: { json: (body, opts) => ({ body, status: opts?.status ?? 200 }) },
     requireOrgManager: async () => (manager ? { ok: true, orgId: "o1" } : { ok: false, response: { status: 403 } }),
   };
   const DELETE = new Function(...Object.keys(env), clean + "\nreturn DELETE;")(...Object.values(env));
-  return { deleted, send: (body) => DELETE({ json: async () => body }) };
+  return { deleted, stops, send: (body) => DELETE({ json: async () => body }) };
 }
 const row = (id, production = [], events = []) => ({ id, production, events });
 
@@ -78,6 +79,7 @@ test("este y los siguientes: borra los vacíos y conserva los que tienen datos",
   const m = removal([row("s1"), row("s2", [{ id: "x" }]), row("s3")]);
   const { body } = await m.send({ id: "s1", following: true });
   assert.deepEqual([body.deleted, body.kept, m.deleted], [2, 1, ["s1", "s3"]]);
+  assert.deepEqual(m.stops, ["turno:s1", "turno:s3"]);
 });
 test("sin permiso no se elimina nada", async () => {
   const m = removal([row("s1")], { manager: false });
