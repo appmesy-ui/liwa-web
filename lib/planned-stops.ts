@@ -31,12 +31,28 @@ export function productionSpans(shift: Span, stops: Span[]): Span[] {
   return out;
 }
 
-/** Segundos de [from, to) dentro de las ventanas; sin ventanas, el tramo entero. */
-export function plannedSeconds(from: number, to: number, windows: Span[]): number {
+/**
+ * Segundos planificados de [from, to): dentro de las ventanas de producción (sin
+ * ventanas, el tramo entero) y fuera de los paros planificados. Un rato que falta
+ * en las ventanas y además es un paro solo se quita una vez.
+ */
+export function plannedSeconds(from: number, to: number, windows: Span[], stops: Span[] = []): number {
   if (to <= from) return 0;
-  if (!windows.length) return Math.floor((to - from) / 1000);
-  const ms = windows.reduce((sum, w) => sum + Math.max(0, Math.min(to, w.end) - Math.max(from, w.start)), 0);
+  const planned = windows.length ? mergeSpans(windows) : [{ start: from, end: to }];
+  let ms = 0;
+  for (const w of planned) {
+    const span = { start: Math.max(from, w.start), end: Math.min(to, w.end) };
+    if (span.end <= span.start) continue;
+    const inside = stops.filter((s) => s.start < span.end && s.end > span.start);
+    for (const p of productionSpans(span, inside)) ms += p.end - p.start;
+  }
   return Math.floor(ms / 1000);
+}
+
+/** Parte de un tramo del turno que cuenta como planificada, según el cálculo del turno. */
+export function plannedShare(overlapSec: number, shiftSec: number, plannedSec: number | null | undefined): number {
+  if (plannedSec == null || shiftSec <= 0) return overlapSec;
+  return overlapSec * Math.min(1, Math.max(0, Number(plannedSec)) / shiftSec);
 }
 
 function wallClock(ms: number, zone: string): number {

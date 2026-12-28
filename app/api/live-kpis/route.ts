@@ -66,7 +66,7 @@ type LineAgg = {
   wP: number;
   wQ: number;
   weight: number;
-  seenShifts: Set<string>;
+  seenShifts: Map<string, number>;
 };
 
 /* Helpers */
@@ -228,6 +228,19 @@ export async function GET(req: NextRequest) {
       (plannedByLine[w.line_id] ??= []).push({ start: Date.parse(w.start_ts), end: Date.parse(w.end_ts) });
     }
 
+    // Paros planificados (también los clasificados así) de cada máquina o de toda su línea.
+    const { data: stops, error: errStops } = await supabase
+      .from("events")
+      .select("line_id, machine_id, started_at, ended_at")
+      .eq("org_id", plant.orgId)
+      .eq("plant_id", plant.id)
+      .eq("is_planned", true)
+      .not("ended_at", "is", null)
+      .lt("started_at", activeShift.ends_at)
+      .gt("ended_at", activeShift.starts_at);
+    if (errStops) throw errStops;
+    const plannedStops = (stops ?? []) as { line_id: string | null; machine_id: string | null; started_at: string; ended_at: string }[];
+
     // 5) Agregar por línea, recalculando Availability para la ventana [fromTs, toTs]
     const byLine = new Map<string, LineAgg>();
 
@@ -247,7 +260,7 @@ export async function GET(req: NextRequest) {
           wP: 0,
           wQ: 0,
           weight: 0,
-          seenShifts: new Set<string>(),
+          seenShifts: new Map<string, number>(),
         };
         byLine.set(lineId, agg);
       }
@@ -266,11 +279,14 @@ export async function GET(req: NextRequest) {
       agg.good += good;
       agg.scrap += scrap;
 
-      const plannedOverlapSec = plannedSeconds(fromTs.getTime(), toTs.getTime(), plannedByLine[lineId] ?? []);
+      const machineStops = plannedStops
+        .filter((e) => (e.machine_id ? e.machine_id === rowAny.machine_id : e.line_id === lineId))
+        .map((e) => ({ start: Date.parse(e.started_at), end: Date.parse(e.ended_at) }));
+      const plannedOverlapSec = plannedSeconds(fromTs.getTime(), toTs.getTime(), plannedByLine[lineId] ?? [], machineStops);
       if (plannedOverlapSec <= 0) continue;
 
       const reportedRun = Number(rowAny.run_time_s ?? 0);
-      const runTime = plannedByLine[lineId] ? Math.min(reportedRun, plannedOverlapSec) : reportedRun;
+      const runTime = plannedByLine[lineId] || machineStops.length ? Math.min(reportedRun, plannedOverlapSec) : reportedRun;
       const availabilityLive =
         plannedOverlapSec > 0 ? runTime / plannedOverlapSec : null;
 
@@ -285,9 +301,11 @@ export async function GET(req: NextRequest) {
       }
       agg.weight += plannedOverlapSec;
 
-      if (!agg.seenShifts.has(rowAny.shift_instance_id)) {
-        agg.linePlanned += plannedOverlapSec;
-        agg.seenShifts.add(rowAny.shift_instance_id);
+      // La línea cuenta una vez por turno, con la máquina de más tiempo planificado.
+      const counted = agg.seenShifts.get(rowAny.shift_instance_id) ?? 0;
+      if (plannedOverlapSec > counted) {
+        agg.linePlanned += plannedOverlapSec - counted;
+        agg.seenShifts.set(rowAny.shift_instance_id, plannedOverlapSec);
       }
     }
 

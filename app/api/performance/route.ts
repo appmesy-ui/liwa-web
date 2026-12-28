@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+import { plannedShare } from "@/lib/planned-stops";
 import { NextRequest, NextResponse } from "next/server";
 import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
@@ -236,7 +237,7 @@ export async function GET(req: NextRequest) {
     let wPerf = 0; // sumatorio P ponderado
     let wAvail = 0; // sumatorio A ponderado
     let weight = 0; // suma de pesos (segundos de solape)
-    const seenShifts = new Set<string>();
+    const seenShifts = new Map<string, number>();
 
     for (const r of rows) {
       const shift = shiftById[r.shift_instance_id];
@@ -248,7 +249,11 @@ export async function GET(req: NextRequest) {
       const overlapStart = sStart < fromTs ? fromTs : sStart;
       const overlapEnd = sEnd > toTs ? toTs : sEnd;
       const diffMs = overlapEnd.getTime() - overlapStart.getTime();
-      const plannedOverlapSec = diffMs > 0 ? diffMs / 1000 : 0;
+      const plannedOverlapSec = plannedShare(
+        diffMs > 0 ? diffMs / 1000 : 0,
+        (sEnd.getTime() - sStart.getTime()) / 1000,
+        r.planned_time_s
+      );
 
       if (plannedOverlapSec <= 0) continue;
 
@@ -265,9 +270,11 @@ export async function GET(req: NextRequest) {
       if (aVal !== null) wAvail += aVal * plannedOverlapSec;
       weight += plannedOverlapSec;
 
-      if (!seenShifts.has(r.shift_instance_id)) {
-        linePlanned += plannedOverlapSec;
-        seenShifts.add(r.shift_instance_id);
+      // La línea cuenta una vez por turno, con la máquina de más tiempo planificado.
+      const counted = seenShifts.get(r.shift_instance_id) ?? 0;
+      if (plannedOverlapSec > counted) {
+        linePlanned += plannedOverlapSec - counted;
+        seenShifts.set(r.shift_instance_id, plannedOverlapSec);
       }
     }
 
