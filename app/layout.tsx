@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   title: "LIWA",
   description: "Operaciones con LIWA",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icons/icon-192.png", apple: "/apple-touch-icon.png" },
+  icons: { apple: "/apple-touch-icon.png" },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
