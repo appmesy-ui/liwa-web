@@ -18,10 +18,16 @@ export async function GET(req: NextRequest) {
   const from   = url.searchParams.get("from");
   const to     = url.searchParams.get("to");
   const state  = url.searchParams.get("state"); // "pending" | "classified" | undefined
+  const line   = url.searchParams.get("line")?.trim(); // código de línea
+  const planned = url.searchParams.get("planned"); // "false" = solo no planificados
   const limit  = Math.min(Math.max(toInt(url.searchParams.get("limit"), 100), 1), 2000);
   const offset = Math.max(toInt(url.searchParams.get("offset"), 0), 0);
 
+  let lineIds: string[] | null = null;
+
   const applyFilters = (q: any) => {
+    if (lineIds) q = q.in("line_id", lineIds);
+    if (planned === "false") q = q.eq("is_planned", false);
     if (from) q = q.gte("started_at", from);
     if (to)   q = q.lte("started_at", to);
 
@@ -35,6 +41,11 @@ export async function GET(req: NextRequest) {
   try {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 401 });
+    if (line) {
+      const { data: found, error: lineErr } = await supabase.schema("liwa").from("lines").select("id, code");
+      if (lineErr) throw lineErr;
+      lineIds = (found ?? []).filter((l: any) => String(l.code ?? "").toUpperCase() === line.toUpperCase()).map((l: any) => l.id);
+    }
     // Count and read from the RLS-protected events table.
     // 1) COUNT
     let countQ = supabase

@@ -202,13 +202,13 @@ export default function Page() {
             w-full md:max-w-2xl
             bg-[#07101f]/95 border border-cyan-300/15 shadow-[0_30px_90px_-35px_rgba(6,182,212,.55)]
             rounded-t-2xl md:rounded-2xl overflow-hidden
+            flex flex-col max-h-[92vh] supports-[height:100dvh]:max-h-[92dvh]
           "
-          style={{ maxHeight: "92vh" }}
           role="dialog"
           aria-modal="true"
         >
           {/* Header con gradiente */}
-          <div className="relative">
+          <div className="relative shrink-0">
             <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/10 via-cyan-500/10 to-fuchsia-500/10" />
             <div className="relative px-4 py-3 md:px-5 md:py-4 flex items-center gap-2 border-b border-slate-800">
               <button
@@ -232,7 +232,7 @@ export default function Page() {
           </div>
 
           {/* Contenido scrollable */}
-          <div className="px-4 md:px-5 py-4 md:py-5 overflow-y-auto">
+          <div className="px-4 md:px-5 py-4 md:py-5 flex-1 min-h-0 overflow-y-auto overscroll-contain">
             {loading && (
               <div className="grid gap-3 animate-pulse">
                 <div className="h-5 w-40 bg-slate-800 rounded" />
@@ -375,7 +375,7 @@ export default function Page() {
           </div>
 
           {/* Sticky action bar */}
-          <div className="px-4 md:px-5 py-3 border-t border-slate-800 bg-slate-950/95 flex items-center gap-2">
+          <div className="shrink-0 px-4 md:px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-800 bg-slate-950/95 flex items-center gap-2">
             <button
               onClick={() => router.push("/pending")}
               className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"

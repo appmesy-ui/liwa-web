@@ -1,9 +1,9 @@
 // app/pending/page.tsx
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { formatPlantDateTime } from "@/lib/plant-time";
+import { formatPlantDateTime, plantDayRange } from "@/lib/plant-time";
 
 type PendingRow = {
   id: string;
@@ -42,25 +42,8 @@ function chipColorByMinutes(min: number | null) {
   return "bg-rose-600/20 text-rose-300 border border-rose-600/30";
 }
 
-function dayStartISO(d: string) {
-  const x = new Date(d + "T00:00:00");
-  return x.toISOString();
-}
-function dayEndISO(d: string) {
-  const x = new Date(d + "T23:59:59.999");
-  return x.toISOString();
-}
-
-function safeOpenPicker(el: HTMLInputElement | null) {
-  if (!el) return;
-  try {
-    // @ts-ignore
-    if (typeof el.showPicker === "function") el.showPicker();
-    else el.focus();
-  } catch {
-    el.focus();
-  }
-}
+const FIELD =
+  "w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 [color-scheme:dark] focus:border-cyan-400 focus:outline-none";
 
 export default function PendingPage() {
   const router = useRouter();
@@ -70,21 +53,31 @@ export default function PendingPage() {
   const [toDay, setToDay] = useState<string>("");
 
   const [rows, setRows] = useState<PendingRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  // Los días se piden en la hora de la planta; la da la primera carga.
+  const plantZone = useRef<string | null>(null);
+  const lastLoad = useRef(0);
   const [err, setErr] = useState<string | null>(null);
 
   async function load() {
+    const seq = ++lastLoad.current;
     setLoading(true);
     setErr(null);
     try {
       const params = new URLSearchParams();
       params.set("state", "pending");
       params.set("limit", "1000");
-      if (fromDay) params.set("from", dayStartISO(fromDay));
-      if (toDay) params.set("to", dayEndISO(toDay));
+      const zone = plantZone.current ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (fromDay) params.set("from", plantDayRange(fromDay, fromDay, zone).fromIso);
+      if (toDay) {
+        const end = plantDayRange(toDay, toDay, zone).toExclusiveIso;
+        params.set("to", new Date(Date.parse(end) - 1).toISOString());
+      }
 
       const res = await fetch(`/api/downtimes?${params.toString()}`, { cache: "no-store" });
       const json: ApiResp = await res.json();
+      if (seq !== lastLoad.current) return;
       if (!json?.ok) throw new Error((json as any)?.error ?? "Error API");
 
       const mapped: PendingRow[] = (json.rows ?? []).map((r: any) => ({
@@ -108,30 +101,39 @@ export default function PendingPage() {
         return ta - tb;
       });
 
+      plantZone.current ??= sorted.find((r) => r.plant_timezone)?.plant_timezone ?? null;
       setRows(sorted);
-      console.log("[PENDING] source:", json.source, "total_count:", json.total_count, "rows:", sorted.length);
+      setTotalCount(Number(json.total_count ?? sorted.length));
     } catch (e: any) {
+      if (seq !== lastLoad.current) return;
       setErr(e?.message ?? "Error inesperado");
       setRows([]);
     } finally {
-      setLoading(false);
+      if (seq === lastLoad.current) setLoading(false);
     }
   }
 
   useEffect(() => {
+    // Enlace desde el detalle de una línea: /pending?line=L1
+    const line = new URLSearchParams(window.location.search).get("line");
+    if (line) setLineFilter(line.toUpperCase());
+  }, []);
+
+  useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fromDay, toDay]);
 
   const uniqueLines = useMemo(() => {
     const set = new Set<string>();
-    rows.forEach((r) => r.line_code && set.add(r.line_code));
+    if (lineFilter !== "ALL") set.add(lineFilter);
+    rows.forEach((r) => r.line_code && set.add(r.line_code.toUpperCase()));
     return Array.from(set).sort();
-  }, [rows]);
+  }, [rows, lineFilter]);
 
   const filtered = useMemo(() => {
     const byLine =
-      lineFilter === "ALL" ? rows : rows.filter((r) => (r.line_code || "") === lineFilter);
+      lineFilter === "ALL" ? rows : rows.filter((r) => (r.line_code || "").toUpperCase() === lineFilter);
 
     const q = query.trim().toLowerCase();
     if (!q) return byLine;
@@ -191,8 +193,39 @@ export default function PendingPage() {
       </header>
 
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-6 text-slate-100">
-        {/* filtros */}
-        {/* ... igual que antes ... */}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <label className="grid gap-1 text-xs text-slate-400">
+            Línea
+            <select className={FIELD} value={lineFilter} onChange={(e) => setLineFilter(e.target.value)}>
+              <option value="ALL">Todas</option>
+              {uniqueLines.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-xs text-slate-400">
+            Buscar
+            <input className={FIELD} type="search" placeholder="Máquina o línea" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs text-slate-400">
+            Desde
+            <input className={FIELD} type="date" max={toDay || undefined} value={fromDay} onChange={(e) => setFromDay(e.target.value)} />
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs text-slate-400">
+            Hasta
+            <input className={FIELD} type="date" min={fromDay || undefined} value={toDay} onChange={(e) => setToDay(e.target.value)} />
+          </label>
+        </div>
+
+        {err && (
+          <div role="alert" className="mt-4 rounded-xl border border-rose-400/30 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">
+            {err}
+          </div>
+        )}
+        {!loading && !err && (
+          <p className="mt-3 text-xs text-slate-400">
+            {filtered.length} {filtered.length === 1 ? "paro pendiente" : "paros pendientes"}
+            {totalCount > rows.length && ` · se cargan los ${rows.length} más recientes de ${totalCount}; elige fechas para ver los anteriores`}
+          </p>
+        )}
 
         <div className="mt-4">
           {/* Tabla desktop */}
@@ -253,7 +286,38 @@ export default function PendingPage() {
             </table>
           </div>
 
-          {/* Mobile igual que estaba */}
+          {/* Tarjetas en móvil */}
+          <div className="grid gap-3 md:hidden">
+            {loading && <p className="py-6 text-center text-sm text-slate-400">Cargando…</p>}
+            {!loading && !err && filtered.length === 0 && (
+              <p className="rounded-2xl border border-white/10 px-4 py-6 text-center text-sm text-slate-400">
+                Sin pendientes para el criterio actual.
+              </p>
+            )}
+            {!loading && filtered.map((r) => (
+              <button
+                key={r.id}
+                onClick={() => router.push(`/pending/${r.id}`)}
+                className="grid gap-3 rounded-2xl border border-white/10 bg-slate-900/70 p-4 text-left active:bg-slate-800"
+              >
+                <span className="flex items-center gap-2">
+                  <span className="rounded-lg bg-slate-800 px-2 py-0.5 text-xs">{r.line_code ?? "—"}</span>
+                  <span className="font-semibold">
+                    {r.startup_gap ? <span className="text-amber-300">Arranque tardío · línea</span> : r.machine_code ?? "—"}
+                  </span>
+                  <span className={"ml-auto rounded-md px-2 py-0.5 text-xs " + chipColorByMinutes(r.duration_min)}>
+                    {hmsFromMin(r.duration_min)}
+                  </span>
+                </span>
+                <span className="text-sm text-slate-300">
+                  {formatPlantDateTime(r.started_at, r.plant_timezone)}
+                  <br />
+                  {formatPlantDateTime(r.ended_at, r.plant_timezone)}
+                </span>
+                <span className="liwa-primary justify-center text-sm">Clasificar →</span>
+              </button>
+            ))}
+          </div>
         </div>
       </section>
     </main>

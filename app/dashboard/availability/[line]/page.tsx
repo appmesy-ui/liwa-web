@@ -95,8 +95,6 @@ export default function AvailabilityByLinePage() {
         const u = new URL("/api/kpis", window.location.origin);
         if (from) u.searchParams.set("from", from);
         if (to) u.searchParams.set("to", to);
-        u.searchParams.set("step", "kpis");
-        u.searchParams.set("line", lineParam);
 
         const res = await fetch(u.toString(), { cache: "no-store" });
         const data: KpisResponse = await res.json();
@@ -105,7 +103,9 @@ export default function AvailabilityByLinePage() {
         if (!data || data.ok !== true)
           throw new Error((data as any)?.error || "Error de KPI");
 
-        const row: KpiRow | undefined = (data.rows || [])[0];
+        const row: KpiRow | undefined = (data.rows || []).find(
+          (r: KpiRow) => (r.line_code || "").toUpperCase() === lineParam
+        );
         setKpiRow(row ?? null);
       } catch (e: any) {
         if (!alive) return;
@@ -148,6 +148,7 @@ export default function AvailabilityByLinePage() {
         if (from) u.searchParams.set("from", from);
         if (to) u.searchParams.set("to", to);
         u.searchParams.set("line", lineParam);
+        u.searchParams.set("planned", "false");
         u.searchParams.set("limit", String(limit));
         u.searchParams.set("offset", String(offset));
 

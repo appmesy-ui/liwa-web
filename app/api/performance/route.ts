@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+import { loadOpenShifts } from "@/lib/open-shifts";
 import { plannedShare } from "@/lib/planned-stops";
 import { NextRequest, NextResponse } from "next/server";
 import { requireOrg } from "@/lib/auth/org-access";
@@ -32,7 +33,9 @@ type PerfDetail = {
 type OeeRow = {
   line_id: string;
   plant_id: string | null;
+  machine_id: string | null;
   planned_time_s: number | null;
+  run_time_s: number | null;
   availability: number | null; // 0–1
   performance: number | null; // 0–1
   oee: number | null; // 0–1
@@ -191,7 +194,7 @@ export async function GET(req: NextRequest) {
     const { data: oeeRows, error: oeeErr } = await admin
       .from("v_oee_by_shift")
       .select(
-        "line_id, plant_id, planned_time_s, availability, performance, oee, shift_instance_id"
+        "line_id, plant_id, machine_id, planned_time_s, run_time_s, availability, performance, oee, shift_instance_id"
       )
       .eq("line_id", line.id)
       .in("shift_instance_id", shiftIds)
@@ -238,6 +241,7 @@ export async function GET(req: NextRequest) {
     let wAvail = 0; // sumatorio A ponderado
     let weight = 0; // suma de pesos (segundos de solape)
     const seenShifts = new Map<string, number>();
+    const openProgress = await loadOpenShifts(admin, orgId, shiftRows);
 
     for (const r of rows) {
       const shift = shiftById[r.shift_instance_id];
@@ -249,7 +253,8 @@ export async function GET(req: NextRequest) {
       const overlapStart = sStart < fromTs ? fromTs : sStart;
       const overlapEnd = sEnd > toTs ? toTs : sEnd;
       const diffMs = overlapEnd.getTime() - overlapStart.getTime();
-      const plannedOverlapSec = plannedShare(
+      const open = openProgress(r, fromTs.getTime(), toTs.getTime());
+      const plannedOverlapSec = open ? open.planned : plannedShare(
         diffMs > 0 ? diffMs / 1000 : 0,
         (sEnd.getTime() - sStart.getTime()) / 1000,
         r.planned_time_s
@@ -261,7 +266,7 @@ export async function GET(req: NextRequest) {
         r.performance !== null && r.performance !== undefined
           ? Number(r.performance)
           : null;
-      const aVal =
+      const aVal = open ? open.availability :
         r.availability !== null && r.availability !== undefined
           ? Number(r.availability)
           : null;
