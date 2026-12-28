@@ -47,7 +47,7 @@ test("asignación: viewer no puede cambiar plantillas",async()=>{
 test("asignación: administrador y gerente de planta acceden",async()=>{
   for (const role of ["admin","plant_manager"]) {
     const mock=mockAssignment({role});
-    assert.equal((await mock.post({lineIds:["l1","l1"]})).status,200);
+    assert.equal((await mock.post({lineIds:["l1","l1"],openToday:true})).status,200);
     assert.deepEqual(mock.counts(),{privilegedCalls:1,rpcCalls:1});
   }
 });

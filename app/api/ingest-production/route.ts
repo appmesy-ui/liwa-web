@@ -4,6 +4,8 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireIngestOrgs } from "@/lib/auth/org-access";
+import { pickShift } from "@/lib/shifts";
+import type { ShiftWithLines } from "@/lib/shifts";
 import { createClient } from "@supabase/supabase-js";
 
 const corsHeaders = {
@@ -126,22 +128,20 @@ export async function POST(req: NextRequest) {
       let shiftId: string | null = null;
 
       const { data: shiftsPlant, error: errShiftPlant } = await supabase
-        .from("v_shift_instances_resolved")
-        .select("shift_instance_id, starts_at, ends_at")
+        .from("shift_instances")
+        .select("shift_instance_id:id, shift_instance_lines(line_id)")
+        .eq("org_id", org_id)
         .eq("plant_id", plant_id)
         .lte("starts_at", startIso)
         .gt("ends_at", startIso)
-        .order("starts_at", { ascending: true })
-        .limit(1);
+        .order("starts_at", { ascending: true });
 
       if (errShiftPlant) {
         results.push({ ok: false, error: "Error loading shift", machine_code });
         continue;
       }
 
-      const shiftRow =
-        shiftsPlant && shiftsPlant.length > 0 ? shiftsPlant[0] : null;
-      shiftId = shiftRow ? (shiftRow.shift_instance_id as string) : null;
+      shiftId = pickShift((shiftsPlant ?? []) as ShiftWithLines[], machine.line_id)?.shift_instance_id ?? null;
 
       if (!shiftId) {
         results.push({ ok: false, error: "No shift for production window", machine_code });

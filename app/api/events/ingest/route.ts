@@ -1,6 +1,8 @@
 // app/api/events/ingest/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { requireIngestOrgs } from "@/lib/auth/org-access";
+import { pickShift } from "@/lib/shifts";
+import type { ShiftWithLines } from "@/lib/shifts";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -117,43 +119,20 @@ export async function POST(req: NextRequest) {
       }
 
       const machine = machines[0];
-      let shiftId: string | null = null;
-
-      if (machine.line_id) {
-        const { data: shiftsLine, error: errShiftLine } = await supabase
-          .from("v_shift_instances_resolved")
-          .select("shift_instance_id, starts_at, ends_at")
-          .eq("plant_id", plant_id)
-          .lte("starts_at", startIso)
-          .gt("ends_at", startIso)
-          .order("starts_at", { ascending: true })
-          .limit(1);
-
-        if (!errShiftLine && shiftsLine && shiftsLine.length > 0) {
-          shiftId = shiftsLine[0].shift_instance_id as string;
-        }
+      const { data: shifts, error: errShift } = await supabase
+        .from("shift_instances")
+        .select("shift_instance_id:id, shift_instance_lines(line_id)")
+        .eq("org_id", org_id)
+        .eq("plant_id", plant_id)
+        .lte("starts_at", startIso)
+        .gt("ends_at", startIso)
+        .order("starts_at", { ascending: true });
+      if (errShift) {
+        results.push({ ok: false, error: "Error loading shift", machine_code });
+        continue;
       }
-
-      if (!shiftId) {
-        const { data: shiftsPlant, error: errShiftPlant } = await supabase
-          .from("v_shift_instances_resolved")
-          .select("shift_instance_id, starts_at, ends_at")
-          .eq("plant_id", plant_id)
-          .lte("starts_at", startIso)
-          .gt("ends_at", startIso)
-          .order("starts_at", { ascending: true })
-          .limit(1);
-
-        if (errShiftPlant) {
-          results.push({ ok: false, error: "Error loading shift", machine_code });
-          continue;
-        }
-
-        shiftId =
-          shiftsPlant && shiftsPlant.length > 0
-            ? (shiftsPlant[0].shift_instance_id as string)
-            : null;
-      }
+      const shiftId =
+        pickShift((shifts ?? []) as ShiftWithLines[], machine.line_id)?.shift_instance_id ?? null;
 
       const row: any = {
         org_id,

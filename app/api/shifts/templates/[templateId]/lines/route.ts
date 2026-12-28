@@ -32,7 +32,7 @@ export async function GET() {
 
 /**
  * POST /api/shifts/templates/:templateId/lines
- * Body: { lineIds: string[] }
+ * Body: { lineIds: string[], openToday?: boolean }
  *
  * Flujo:
  * 1) Valida templateId de la URL y que la plantilla exista.
@@ -40,7 +40,8 @@ export async function GET() {
  * 3) Si lineIds no está vacío:
  *      - Valida que todas las líneas existan.
  *      - Valida que todas pertenezcan a la misma org/planta que la plantilla.
- * 4) Llama a la RPC liwa.assign_lines_to_today_shift(org, plant, template, line_ids)
+ * 4) Con openToday (alta de empresa), la RPC liwa.assign_lines_to_today_shift
+ *    asigna las líneas y abre el turno de hoy. Sin él, solo asigna las líneas.
  */
 export async function POST(
   req: NextRequest,
@@ -175,6 +176,29 @@ export async function POST(
           { status: 400 }
         );
       }
+    }
+
+    if (body.openToday !== true) {
+      const table = () => sb.schema("liwa").from("shift_template_lines");
+      const { data: current, error: eCur } = await table().select("line_id").eq("template_id", templateId);
+      if (eCur) throw eCur;
+      const before = (current ?? []).map((r: { line_id: string }) => r.line_id);
+      const added = lineIds.filter((id) => !before.includes(id));
+      const removed = before.filter((id: string) => !lineIds.includes(id));
+      if (added.length) {
+        const { error } = await table().upsert(
+          added.map((line_id) => ({ org_id: orgId, plant_id: plantId, template_id: templateId, line_id })),
+          { onConflict: "template_id,line_id", ignoreDuplicates: true }
+        );
+        if (error) throw error;
+      }
+      if (removed.length) {
+        const { error } = await table().delete().eq("template_id", templateId).in("line_id", removed);
+        if (error) throw error;
+      }
+      return NextResponse.json({
+        ok: true, result: [{ added_cnt: added.length, removed_cnt: removed.length }], templateId,
+      });
     }
 
     // 3) RPC: shift_instance de HOY + sincronizar líneas de la plantilla en esa planta

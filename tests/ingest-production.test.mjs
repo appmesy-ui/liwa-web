@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
+import { pickShift } from "../lib/shifts.ts";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.invalid";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only";
@@ -12,7 +13,7 @@ const payload = {org_id:"o1",plant_id:"p1",machine_code:"M1",
   window_start:"2026-12-23T06:00:00+01:00",window_end:"2026-12-23T06:01:00+01:00",
   status:"run",good_units_inc:500,scrap_units_inc:2};
 
-function mock({ noShift=false, failWrite=false, failLookup=false, access={ok:true,orgIds:["o1"]} }={}) {
+function mock({ shiftLines=[], noShift=false, failWrite=false, failLookup=false, access={ok:true,orgIds:["o1"]} }={}) {
   const rows=new Map(), events=[];
   let writes=0, gapQueries=0;
   const keyOf = (row) => [row.org_id,row.plant_id,row.machine_id,row.ts_start,row.ts_end].join("|");
@@ -31,7 +32,7 @@ function mock({ noShift=false, failWrite=false, failLookup=false, access={ok:tru
       then(resolve,reject){
         let response;
         if(table==="machines") response={data:[{id:filters.code,line_id:"l1",ideal_cycle_s:.1}],error:null};
-        else if(table==="v_shift_instances_resolved") response={data:noShift?[]:[{shift_instance_id:"s1",starts_at:"2026-12-23T05:00:00Z",ends_at:"2026-12-23T13:00:00Z"}],error:null};
+        else if(table==="shift_instances") response={data:noShift?[]:[{shift_instance_id:"s1",shift_instance_lines:shiftLines}],error:null};
         else if(table==="production" && op==="upsert"){
           writes++;
           if(failWrite) response={data:null,error:{code:"XX000"}};
@@ -46,8 +47,8 @@ function mock({ noShift=false, failWrite=false, failLookup=false, access={ok:tru
       }
     };return q;
   }};
-  const post=new Function("requireIngestOrgs","createClient","NextResponse",clean+"\nreturn POST;")(
-    async()=>access,()=>supabase,{json:(body,opts)=>({body,status:opts?.status??200})});
+  const post=new Function("pickShift","requireIngestOrgs","createClient","NextResponse",clean+"\nreturn POST;")(
+    pickShift,async()=>access,()=>supabase,{json:(body,opts)=>({body,status:opts?.status??200})});
   return {post:body=>post({json:async()=>body}),rows,events,stats:()=>({writes,gapQueries})};
 }
 test("initial 500 and exact retry count once",async()=>{
@@ -108,4 +109,10 @@ test("un token no puede escribir en otra organización",async()=>{
   const m=mock({access:{ok:true,orgIds:["o2"]}});
   const r=await m.post(payload);
   assert.equal(r.body.inserted,0);assert.equal(m.stats().writes,0);
+});
+test("un turno de otras líneas no recibe la producción",async()=>{
+  const other=mock({shiftLines:[{line_id:"l2"}]});
+  assert.equal((await other.post(payload)).body.inserted,0);assert.equal(other.rows.size,0);
+  const own=mock({shiftLines:[{line_id:"l2"},{line_id:"l1"}]});
+  assert.equal((await own.post(payload)).body.inserted,1);
 });

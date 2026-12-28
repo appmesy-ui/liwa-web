@@ -262,7 +262,7 @@ export default function OnboardingPage() {
       const res = await fetch(`/api/shifts/templates/${data.id}/lines`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lineIds: [lineId] }),
+        body: JSON.stringify({ lineIds: [lineId], openToday: true }),
       }).catch(() => null);
       if (!res?.ok) setErr("El turno se ha creado, pero no se pudo asignar a la línea. Hazlo en Configuración → Calendario.");
     }
