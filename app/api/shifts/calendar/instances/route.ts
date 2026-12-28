@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { addCalendarDays, parseCalendarDate } from "@/lib/plant-time";
 import { instantInterval, overlaps, repeatDates, shiftErrorMessage, templateInterval } from "@/lib/shifts";
 import type { WallInterval } from "@/lib/shifts";
+import { stopTag } from "@/lib/planned-stops";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -198,7 +199,7 @@ async function editShift(db: any, orgId: string, body: EditPayload) {
 
   const { data: shift, error: sErr } = await db
     .from("shift_instances")
-    .select("id, plant_id, shift_date, plants(timezone), shift_instance_lines(line_id)")
+    .select("id, plant_id, template_id, shift_date, plants(timezone), shift_instance_lines(line_id)")
     .eq("id", instance_id)
     .eq("org_id", orgId)
     .maybeSingle();
@@ -214,6 +215,13 @@ async function editShift(db: any, orgId: string, body: EditPayload) {
     const booked = await bookedShifts(db, orgId, shift.plant_id, shift.plants.timezone, shift.shift_date, shift.shift_date);
     const clash = booked.find((b) => b.id !== shift.id && overlaps(b, wanted));
     if (clash) return fail(409, `Se pisa con el turno «${clash.name}».`);
+  }
+
+  if (template_id !== shift.template_id) {
+    const { data: stops, error: wErr } = await db
+      .from("planned_windows").select("id").eq("org_id", orgId).eq("notas", stopTag(shift.id)).limit(1);
+    if (wErr) throw wErr;
+    if (stops?.length) return fail(409, "Este turno tiene paros programados: quítalos antes de cambiarlo.");
   }
 
   const { error } = await db
@@ -293,6 +301,13 @@ export async function DELETE(req: NextRequest) {
         .in("id", empty.slice(i, i + 100))
         .eq("org_id", orgId);
       if (error) throw error;
+      // Sus paros programados no tienen sentido sin el turno.
+      const { error: wErr } = await db
+        .from("planned_windows")
+        .delete()
+        .in("notas", empty.slice(i, i + 100).map(stopTag))
+        .eq("org_id", orgId);
+      if (wErr) throw wErr;
     }
     return NextResponse.json({ ok: true, deleted: empty.length, kept });
   } catch (err: any) {
