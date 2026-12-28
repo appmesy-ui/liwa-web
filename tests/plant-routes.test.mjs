@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import * as time from "../lib/plant-time.ts";
 import { summarizeMachineShiftRows } from "../lib/machine-shift-report.ts";
+import { loadOpenShifts } from "../lib/open-shifts.ts";
+import { machineState } from "../lib/live-machines.ts";
+import { pickShift } from "../lib/shifts.ts";
 
 // Prueba de contrato de las rutas reales, con transporte Supabase en memoria.
 // No se usa un servidor, no se escriben datos y no hacen falta credenciales.
@@ -26,8 +29,8 @@ function mockRoute(path, { data = {}, scope = async () => plant } = {}) {
   const client = { from, schema() { return client; } };
   const clean = stripTypeScriptTypes(readFileSync(path,"utf8"),{ mode:"strip" })
     .replace(/^import .*?;\s*$/gm,"").replace(/^export /gm,"");
-  const names = ["createClient","NextResponse","getReportPlant","getScopedPlant","ReportPlantError","summarizeMachineShiftRows",...Object.keys(time)];
-  const values = [() => client,{ json:(body,opts)=>({ body,status:opts?.status??200 }) },scope,scope,ReportPlantError,summarizeMachineShiftRows,...Object.values(time)];
+  const names = ["createClient","NextResponse","getReportPlant","getScopedPlant","ReportPlantError","summarizeMachineShiftRows","loadOpenShifts","machineState","pickShift",...Object.keys(time)];
+  const values = [() => client,{ json:(body,opts)=>({ body,status:opts?.status??200 }) },scope,scope,ReportPlantError,summarizeMachineShiftRows,loadOpenShifts,machineState,pickShift,...Object.values(time)];
   return { calls, GET: new Function(...names,clean+"\nreturn GET;")(...values) };
 }
 
@@ -79,14 +82,29 @@ test("calendario conserva los límites de un turno nocturno, aunque la plantilla
   assert.equal(r.body.days[1].date,"2026-03-29");
 });
 test("Live delimita turno [inicio, fin) y usa la zona local en turno activo", async () => {
-  const instance = {shift_instance_id:"s1",org_id:"o1",plant_id:"p1",starts_at:"2026-03-28T21:00:00Z",ends_at:"2026-03-29T04:00:00Z",schedule_timezone:"Europe/Madrid"};
-  const { calls, GET }=mockRoute("app/api/live-kpis/route.ts",{data:{shift_instances:[instance],v_oee_by_shift:[]}});
+  const instance = {shift_instance_id:"s1",plant_id:"p1",starts_at:"2026-03-28T21:00:00Z",ends_at:"2026-03-29T04:00:00Z",schedule_timezone:"Europe/Madrid",shift_templates:{name:"Noche"},shift_instance_lines:[]};
+  const { calls, GET }=mockRoute("app/api/live-kpis/route.ts",{data:{shift_instances:[instance]}});
   const r=await GET({url:"https://example.invalid?now=2026-03-29T02%3A00%3A00Z"});
   assert.equal(r.status,200);
-  assert.equal(r.body.timezone,"Europe/Madrid");
-  assert.equal(r.body.window.shift_total_sec,7*3600);
-  assert.equal(r.body.window.elapsed_sec,5*3600);
+  assert.equal(r.body.shifts[0].timezone,"Europe/Madrid");
+  assert.deepEqual(r.body.rows,[]);
   assert.ok(calls.some(x=>JSON.stringify(x)===JSON.stringify(["shift_instances","gt","ends_at","2026-03-29T02:00:00.000Z"])));
+});
+
+test("Live suma todos los turnos activos y enseña las máquinas dadas de alta", async () => {
+  const shift=(id,start,line)=>({shift_instance_id:id,plant_id:"p1",starts_at:start,ends_at:"2026-03-10T14:00:00Z",schedule_timezone:"Europe/Madrid",shift_templates:{name:id},shift_instance_lines:[{line_id:line}]});
+  const oee=(s,l,m,run)=>({shift_instance_id:s,line_id:l,machine_id:m,good_units:90,scrap_units:10,run_time_s:run,quality:.9,performance:.5});
+  const last=(s)=>[{shift_instance_id:s,ts_start:"2026-03-10T09:55:00Z",ts_end:"2026-03-10T10:00:00Z",run_time_s:300,good_units:9,scrap_units:1}];
+  const { GET }=mockRoute("app/api/live-kpis/route.ts",{data:{
+    shift_instances:[shift("a","2026-03-10T06:00:00Z","l1"),shift("b","2026-03-10T08:00:00Z","l2")],
+    lines:[{id:"l1",code:"L1"},{id:"l2",code:"L2"}],
+    v_oee_by_shift:[oee("a","l1","m1",7200),oee("b","l2","m2",5400)],
+    machines:[{id:"m1",code:"ENV",name:"ENV",line_id:"l1",production:last("a")},{id:"m2",code:"PAL",name:"PAL",line_id:"l2",production:last("b")},{id:"m3",code:"ETI",name:"ETI",line_id:"l2",production:[]}],
+  }});
+  const r=await GET({url:"https://example.invalid?now=2026-03-10T10%3A00%3A00Z"});
+  assert.deepEqual(r.body.rows.map(x=>[x.line_code,x.availability]),[["L1",.5],["L2",.75]]);
+  assert.deepEqual(r.body.shifts.map(x=>x.lines),[["L1"],["L2"]]);
+  assert.deepEqual(r.body.machines.map(x=>[x.code,x.state,x.speed_u_min]),[["ENV","run",2],["PAL","run",2],["ETI","stale",null]]);
 });
 
 test("Resumen separa minutos-máquina sin marcha de paros registrados", async () => {

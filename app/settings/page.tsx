@@ -2940,6 +2940,7 @@ type TaxNode = {
   name: string;
   is_active: boolean;
   requires_detail: boolean;
+  is_planned: boolean;
   org_id: string;
   plant_id: string | null;
 };
@@ -2956,6 +2957,7 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
   const [addParentId, setAddParentId] = useState<string | null>(null); // null = N1
   const [addName, setAddName] = useState("");
   const [addRequiresDetail, setAddRequiresDetail] = useState(false);
+  const [addPlanned, setAddPlanned] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Inline rename
@@ -2983,7 +2985,7 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
     const { data, error } = await sb
       .schema("liwa")
       .from("taxonomy_nodes")
-      .select("id, parent_id, name, is_active, requires_detail, org_id, plant_id")
+      .select("id, parent_id, name, is_active, requires_detail, is_planned, org_id, plant_id")
       .eq("org_id", oid)
       .order("name", { ascending: true });
 
@@ -3003,6 +3005,22 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
       .update({ is_active: !node.is_active }).eq("id", node.id);
     if (error) { setErr(error.message); return; }
     setNodes(prev => prev.map(n => n.id === node.id ? { ...n, is_active: !n.is_active } : n));
+  }
+
+  // El tipo se aplica también a todo lo que cuelga: el paro toma el de su último nivel.
+  async function togglePlanned(node: TaxNode) {
+    const ids = [node.id];
+    for (let i = 0; i < ids.length; i++) ids.push(...childrenOf(ids[i]).map(c => c.id));
+    const planned = !node.is_planned;
+    setSaving(true);
+    setErr(null);
+    const { data, error } = await sb.schema("liwa").from("taxonomy_nodes")
+      .update({ is_planned: planned }).in("id", ids).select("id");
+    setSaving(false);
+    if (error) { setErr(error.message); return; }
+    if (!data?.length) { setErr("No tienes permiso para cambiar las causas."); return; }
+    const changed = new Set(data.map((d: { id: string }) => d.id));
+    setNodes(prev => prev.map(n => changed.has(n.id) ? { ...n, is_planned: planned } : n));
   }
 
   async function saveRename() {
@@ -3027,6 +3045,7 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
         parent_id: addParentId,
         name: addName.trim(),
         requires_detail: addRequiresDetail,
+        is_planned: addPlanned,
         is_active: true,
       })
       .select()
@@ -3041,9 +3060,11 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
   }
 
   function openAddModal(parentId: string | null) {
+    setErr(null);
     setAddParentId(parentId);
     setAddName("");
     setAddRequiresDetail(false);
+    setAddPlanned(nodes.find(n => n.id === parentId)?.is_planned ?? false);
     setModal("add");
   }
 
@@ -3085,11 +3106,30 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
               onKeyDown={e => { if (e.key === "Enter") saveRename(); if (e.key === "Escape") setRenameId(null); }}
             />
           ) : (
-            <span className="flex-1">{node.name}</span>
+            <span className="flex-1 min-w-0 break-words">{node.name}</span>
           )}
 
+          {/* Tipo: decide si el paro descuenta del OEE */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={node.is_planned}
+            aria-label={`${node.name}: planificado`}
+            title={node.is_planned ? "Planificado: no descuenta del OEE. Pulsa para cambiarlo." : "No planificado: descuenta del OEE. Pulsa para cambiarlo."}
+            disabled={saving}
+            onClick={() => togglePlanned(node)}
+            className={[
+              "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-normal",
+              node.is_planned
+                ? "border-sky-400/40 bg-sky-400/10 text-sky-200"
+                : "border-slate-600 text-slate-400 hover:text-slate-200",
+            ].join(" ")}
+          >
+            {node.is_planned ? "Planificado" : "No planificado"}
+          </button>
+
           {/* Acciones */}
-          <span className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <span className="flex shrink-0 gap-1">
             {isRenaming ? (
               <>
                 <button
@@ -3147,11 +3187,13 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
         <div>
           <h2 className="text-lg font-semibold">Taxonomía de paros</h2>
           <p className="text-sm text-slate-400 mt-0.5">
-            Árbol N1 → N2 → N3 que usan los operarios para clasificar paros.
+            Árbol N1 → N2 → N3 que usan los operarios para clasificar paros. Los planificados
+            no descuentan del OEE. Al cambiar un nivel cambian también los que cuelgan de él;
+            los paros ya clasificados se quedan como están.
           </p>
         </div>
         <button
-          className="flex items-center gap-1 rounded-md bg-sky-600 px-3 py-2 text-sm text-white hover:bg-sky-500"
+          className="ml-3 flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-sky-600 px-3 py-2 text-sm text-white hover:bg-sky-500"
           onClick={() => openAddModal(null)}
         >
           + Añadir N1
@@ -3209,6 +3251,20 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
                 Requiere detalle adicional
               </label>
             )}
+            <label className="flex items-start gap-2 text-sm text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={addPlanned}
+                onChange={e => setAddPlanned(e.target.checked)}
+                className="mt-0.5 rounded"
+              />
+              <span>
+                Paro planificado
+                <span className="block text-xs text-slate-400">
+                  No descuenta del OEE (descansos, limpieza, cambio de producto…).
+                </span>
+              </span>
+            </label>
             <Actions onCancel={() => setModal(null)} saving={saving} />
           </form>
         </Modal>

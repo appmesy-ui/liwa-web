@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+import { loadOpenShifts } from "@/lib/open-shifts";
 import { plannedShare } from "@/lib/planned-stops";
 import { NextRequest, NextResponse } from "next/server";
 import { requireOrg } from "@/lib/auth/org-access";
@@ -194,6 +195,8 @@ export async function GET(req: NextRequest) {
     //    - Promedio ponderado de A, P, Q a partir de v_oee_by_shift
     //    - Tiempo planificado de línea = solape turno+línea con [from,to], 1 vez por turno
     // ====================================
+    // El turno en curso se mide con lo transcurrido, igual que en Live.
+    const openProgress = await loadOpenShifts(supabase, orgId, shiftsTyped);
     const byLine = new Map<string, LineAgg>();
 
     for (const rowAny of base as BaseRow[]) {
@@ -227,7 +230,8 @@ export async function GET(req: NextRequest) {
         rowAny.performance !== null && rowAny.performance !== undefined
           ? Number(rowAny.performance)
           : null;
-      const aVal =
+      const open = openProgress(rowAny, fromTs.getTime(), toTs.getTime());
+      const aVal = open ? open.availability :
         rowAny.availability !== null && rowAny.availability !== undefined
           ? Number(rowAny.availability)
           : null;
@@ -245,7 +249,7 @@ export async function GET(req: NextRequest) {
       const overlapStart = sStart < fromTs ? fromTs : sStart;
       const overlapEnd = sEnd > toTs ? toTs : sEnd;
       const diffMs = overlapEnd.getTime() - overlapStart.getTime();
-      const plannedOverlapSec = plannedShare(
+      const plannedOverlapSec = open ? open.planned : plannedShare(
         diffMs > 0 ? diffMs / 1000 : 0,
         (sEnd.getTime() - sStart.getTime()) / 1000,
         rowAny.planned_time_s

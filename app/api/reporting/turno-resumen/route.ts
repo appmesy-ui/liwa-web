@@ -7,6 +7,7 @@ export const fetchCache = "force-no-store";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { parseCalendarDate, plantDayRange } from "@/lib/plant-time";
+import { loadOpenShifts } from "@/lib/open-shifts";
 import { getReportPlant, ReportPlantError } from "@/lib/report-plant";
 import { summarizeMachineShiftRows, type TurnoResumenRow, type TurnoResumenSummary } from "@/lib/machine-shift-report";
 
@@ -132,6 +133,44 @@ export async function GET(req: NextRequest) {
       const page = data ?? [];
       raw.push(...page);
       if (page.length < pageSize) break;
+    }
+
+    // El turno en curso se mide con lo transcurrido, igual que en Live y Dashboard.
+    const now = Date.now();
+    const openRows = raw.filter((r) => Date.parse(r.shift_start) <= now && Date.parse(r.shift_end) > now);
+    if (openRows.length) {
+      const progress = await loadOpenShifts(supabase, plant.orgId, openRows.map((r) => ({
+        shift_instance_id: r.shift_instance_id, starts_at: r.shift_start, ends_at: r.shift_end,
+      })), now);
+      const [{ data: machines, error: errMachines }, { data: lines, error: errLines }] = await Promise.all([
+        supabase.from("v_oee_by_shift")
+          .select("shift_instance_id, line_id, machine_id, run_time_s, performance, quality")
+          .eq("org_id", plant.orgId)
+          .in("shift_instance_id", [...new Set(openRows.map((r) => r.shift_instance_id))]),
+        supabase.from("lines").select("id, code").eq("org_id", plant.orgId).eq("plant_id", plant.id),
+      ]);
+      if (errMachines) throw errMachines;
+      if (errLines) throw errLines;
+      const codeById = new Map((lines ?? []).map((l: any) => [l.id, l.code]));
+      for (const r of openRows) {
+        let planned = 0, run = 0, wP = 0, wQ = 0;
+        for (const m of (machines ?? []) as any[]) {
+          if (m.shift_instance_id !== r.shift_instance_id || codeById.get(m.line_id) !== r.line_code) continue;
+          const p = progress(m);
+          if (!p) continue;
+          planned += p.planned;
+          run += (p.availability ?? 0) * p.planned;
+          wP += Number(m.performance ?? 0) * p.planned;
+          wQ += Number(m.quality ?? 0) * p.planned;
+        }
+        r.planned_machine_sec = planned;
+        r.run_machine_sec = run;
+        r.nonrun_machine_sec = planned - run;
+        r.availability = planned > 0 ? run / planned : null;
+        r.performance = planned > 0 ? wP / planned : null;
+        r.quality = planned > 0 ? wQ / planned : null;
+        r.oee = planned > 0 ? r.availability * r.performance * r.quality : null;
+      }
     }
 
     const rows: TurnoResumenRow[] = raw.map((r) => ({
