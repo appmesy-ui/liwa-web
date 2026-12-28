@@ -5,6 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 import * as time from "../lib/plant-time.ts";
 import { summarizeMachineShiftRows } from "../lib/machine-shift-report.ts";
 import { loadOpenShifts } from "../lib/open-shifts.ts";
+import { finishedUnits, loadLineOutputs, outputByLine } from "../lib/line-output.ts";
 import { machineState } from "../lib/live-machines.ts";
 import { pickShift } from "../lib/shifts.ts";
 
@@ -29,8 +30,8 @@ function mockRoute(path, { data = {}, scope = async () => plant } = {}) {
   const client = { from, schema() { return client; } };
   const clean = stripTypeScriptTypes(readFileSync(path,"utf8"),{ mode:"strip" })
     .replace(/^import .*?;\s*$/gm,"").replace(/^export /gm,"");
-  const names = ["createClient","NextResponse","getReportPlant","getScopedPlant","ReportPlantError","summarizeMachineShiftRows","loadOpenShifts","machineState","pickShift",...Object.keys(time)];
-  const values = [() => client,{ json:(body,opts)=>({ body,status:opts?.status??200 }) },scope,scope,ReportPlantError,summarizeMachineShiftRows,loadOpenShifts,machineState,pickShift,...Object.values(time)];
+  const names = ["createClient","NextResponse","getReportPlant","getScopedPlant","ReportPlantError","summarizeMachineShiftRows","loadOpenShifts","finishedUnits","loadLineOutputs","outputByLine","machineState","pickShift",...Object.keys(time)];
+  const values = [() => client,{ json:(body,opts)=>({ body,status:opts?.status??200 }) },scope,scope,ReportPlantError,summarizeMachineShiftRows,loadOpenShifts,finishedUnits,loadLineOutputs,outputByLine,machineState,pickShift,...Object.values(time)];
   return { calls, GET: new Function(...names,clean+"\nreturn GET;")(...values) };
 }
 

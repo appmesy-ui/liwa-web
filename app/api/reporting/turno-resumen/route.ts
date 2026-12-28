@@ -7,6 +7,7 @@ export const fetchCache = "force-no-store";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { parseCalendarDate, plantDayRange } from "@/lib/plant-time";
+import { finishedUnits, loadLineOutputs } from "@/lib/line-output";
 import { loadOpenShifts } from "@/lib/open-shifts";
 import { getReportPlant, ReportPlantError } from "@/lib/report-plant";
 import { summarizeMachineShiftRows, type TurnoResumenRow, type TurnoResumenSummary } from "@/lib/machine-shift-report";
@@ -173,6 +174,31 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Terminadas: buenas de la última máquina de cada línea, por turno.
+    const [outputs, linesRes] = await Promise.all([
+      loadLineOutputs(supabase, plant.orgId),
+      supabase.from("lines").select("id, code").eq("org_id", plant.orgId).eq("plant_id", plant.id),
+    ]);
+    if (linesRes.error) throw linesRes.error;
+    const lineByCode = new Map((linesRes.data ?? []).map((l: any) => [l.code as string, l.id as string]));
+    const outputIds = [...outputs.values()].map((m) => m.id);
+    const shiftIds = [...new Set(raw.map((r) => r.shift_instance_id as string))];
+    const finished: any[] = [];
+    // Por tandas: la lista de turnos viaja en la dirección y las respuestas se cortan a 1000 filas.
+    for (let i = 0; outputIds.length && i < shiftIds.length; i += 40) {
+      const { data, error } = await supabase.from("v_oee_by_shift")
+        .select("shift_instance_id, line_id, machine_id, good_units")
+        .eq("org_id", plant.orgId)
+        .in("machine_id", outputIds)
+        .in("shift_instance_id", shiftIds.slice(i, i + 40));
+      if (error) throw error;
+      finished.push(...(data ?? []));
+    }
+    const finishedOf = (r: any) => {
+      const lineId = lineByCode.get(r.line_code);
+      return lineId ? finishedUnits(finished, lineId, outputs.get(lineId), (id) => id === r.shift_instance_id) : null;
+    };
+
     const rows: TurnoResumenRow[] = raw.map((r) => ({
       plant_id: r.plant_id,
       shift_instance_id: r.shift_instance_id,
@@ -184,6 +210,7 @@ export async function GET(req: NextRequest) {
       performance: r.planned_machine_sec > 0 ? Number(r.performance ?? 0) : null,
       quality: r.planned_machine_sec > 0 ? Number(r.quality ?? 0) : null,
       oee: r.planned_machine_sec > 0 ? Number(r.oee ?? 0) : null,
+      units_finished: finishedOf(r),
       units_total: Number(r.units_total ?? 0),
       units_good: Number(r.units_good ?? 0),
       units_scrap: Number(r.units_scrap ?? 0),

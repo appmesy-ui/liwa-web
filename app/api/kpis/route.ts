@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+import { finishedUnits, loadLineOutputs } from "@/lib/line-output";
 import { loadOpenShifts } from "@/lib/open-shifts";
 import { plannedShare } from "@/lib/planned-stops";
 import { NextRequest, NextResponse } from "next/server";
@@ -196,7 +197,16 @@ export async function GET(req: NextRequest) {
     //    - Tiempo planificado de línea = solape turno+línea con [from,to], 1 vez por turno
     // ====================================
     // El turno en curso se mide con lo transcurrido, igual que en Live.
-    const openProgress = await loadOpenShifts(supabase, orgId, shiftsTyped);
+    const now = Date.now();
+    const [openProgress, outputs] = await Promise.all([
+      loadOpenShifts(supabase, orgId, shiftsTyped, now),
+      loadLineOutputs(supabase, orgId),
+    ]);
+    const isOpen = (id: string) => {
+      const s = shiftById[id];
+      return !!s && Date.parse(s.starts_at) <= now && Date.parse(s.ends_at) > now;
+    };
+    const anyOpen = shiftsTyped.some((s) => isOpen(s.shift_instance_id));
     const byLine = new Map<string, LineAgg>();
 
     for (const rowAny of base as BaseRow[]) {
@@ -315,6 +325,11 @@ export async function GET(req: NextRequest) {
         units_good: agg.good,
         units_scrap: agg.scrap,
         units_rework: 0,
+        output_machine: outputs.get(lineId)?.code ?? null,
+        units_finished: finishedUnits(base as BaseRow[], lineId, outputs.get(lineId)),
+        units_finished_shift: anyOpen
+          ? finishedUnits(base as BaseRow[], lineId, outputs.get(lineId), isOpen)
+          : null,
       });
     }
 

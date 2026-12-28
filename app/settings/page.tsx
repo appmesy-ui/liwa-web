@@ -36,6 +36,7 @@ type Machine = {
   name: string;
   ideal_cycle_s: number | null;
   is_active: boolean | null;
+  is_line_output: boolean;
   created_at?: string | null;
   line_name?: string | null;
 };
@@ -657,6 +658,7 @@ function MachinesTab({
   const [newCode, setNewCode] = useState("");
   const [newName, setNewName] = useState("");
   const [newCycle, setNewCycle] = useState<string>("60");
+  const [newOutput, setNewOutput] = useState(false);
   const [createErr, setCreateErr] = useState<string | null>(null);
 
   const [editOpen, setEditOpen] = useState(false);
@@ -667,6 +669,7 @@ function MachinesTab({
   const [editCode, setEditCode] = useState("");
   const [editName, setEditName] = useState("");
   const [editCycle, setEditCycle] = useState<string>("60");
+  const [editOutput, setEditOutput] = useState(false);
   const [editActive, setEditActive] = useState(true);
 
   useEffect(() => {
@@ -732,7 +735,7 @@ function MachinesTab({
             .schema("liwa")
             .from("machines")
             .select(
-              "id, org_id, line_id, code, name, ideal_cycle_s, is_active, created_at"
+              "id, org_id, line_id, code, name, ideal_cycle_s, is_active, is_line_output, created_at"
             )
             .order("name"),
           sb.schema("liwa").from("lines").select("id, name"),
@@ -806,12 +809,14 @@ function MachinesTab({
           name: newName.trim(),
           ideal_cycle_s: cycle,
           is_active: true,
+          is_line_output: newOutput,
         });
       if (error) throw error;
       setNewOpen(false);
       setNewCode("");
       setNewName("");
       setNewCycle("60");
+      setNewOutput(false);
       setNewLineId(lines.length === 1 ? lines[0].id : "");
       await loadMachines();
     } catch (e: any) {
@@ -827,6 +832,7 @@ function MachinesTab({
     setEditCode(m.code);
     setEditName(m.name);
     setEditCycle(String(m.ideal_cycle_s ?? "60"));
+    setEditOutput(m.is_line_output);
     setEditActive(Boolean(m.is_active));
     setEditErr(null);
     setEditOpen(true);
@@ -861,6 +867,7 @@ function MachinesTab({
           name: editName.trim(),
           ideal_cycle_s: cycle,
           is_active: editActive,
+          is_line_output: editOutput,
         })
         .eq("id", editMachine.id);
       if (error) throw error;
@@ -962,6 +969,21 @@ function MachinesTab({
                 placeholder="Ej: 12.5"
               />
             </Field>
+            <div className="flex items-start gap-2">
+              <input
+                id="m-output-new"
+                type="checkbox"
+                className="mt-1 !w-auto shrink-0"
+                checked={newOutput}
+                onChange={(e) => setNewOutput(e.target.checked)}
+              />
+              <label htmlFor="m-output-new" className="text-sm text-slate-300">
+                Última máquina de la línea
+                <span className="block text-xs text-slate-400">
+                  Sus unidades buenas son las terminadas de la línea.
+                </span>
+              </label>
+            </div>
             {createErr && (
               <div className="text-xs text-red-400">{createErr}</div>
             )}
@@ -1023,10 +1045,26 @@ function MachinesTab({
                 className="input"
               />
             </Field>
+            <div className="flex items-start gap-2">
+              <input
+                id="m-output"
+                type="checkbox"
+                className="mt-1 !w-auto shrink-0"
+                checked={editOutput}
+                onChange={(e) => setEditOutput(e.target.checked)}
+              />
+              <label htmlFor="m-output" className="text-sm text-slate-300">
+                Última máquina de la línea
+                <span className="block text-xs text-slate-400">
+                  Sus unidades buenas son las terminadas de la línea.
+                </span>
+              </label>
+            </div>
             <div className="flex items-center gap-2">
               <input
                 id="m-active"
                 type="checkbox"
+                className="!w-auto shrink-0"
                 checked={editActive}
                 onChange={(e) => setEditActive(e.target.checked)}
               />
@@ -1066,7 +1104,14 @@ function MachinesTab({
               <tr key={r.id} className="[&>td]:py-2 [&>td]:px-2">
                 <td className="font-mono">{r.code}</td>
                 <td>{r.name}</td>
-                <td>{r.line_name ?? "—"}</td>
+                <td>
+                  {r.line_name ?? "—"}
+                  {r.is_line_output && (
+                    <span className="ml-2 rounded-full border border-sky-400/40 bg-sky-400/10 px-2 py-0.5 text-[11px] text-sky-200">
+                      Última
+                    </span>
+                  )}
+                </td>
                 <td>{r.ideal_cycle_s ?? "—"}</td>
                 <td>{r.is_active ? "Sí" : "No"}</td>
                 <td>
@@ -3256,7 +3301,7 @@ function TaxonomyTab({ parentClient }: { parentClient: ReturnType<typeof createC
                 type="checkbox"
                 checked={addPlanned}
                 onChange={e => setAddPlanned(e.target.checked)}
-                className="mt-0.5 rounded"
+                className="mt-0.5 !w-auto shrink-0 rounded"
               />
               <span>
                 Paro planificado
