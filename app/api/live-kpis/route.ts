@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+import { finishedUnits, outputByLine } from "@/lib/line-output";
 import { loadOpenShifts } from "@/lib/open-shifts";
 import { machineState } from "@/lib/live-machines";
 import type { LastWindow } from "@/lib/live-machines";
@@ -56,6 +57,8 @@ type MachineRow = {
   code: string | null;
   name: string | null;
   line_id: string | null;
+  is_active: boolean | null;
+  is_line_output: boolean | null;
   production: (LastWindow & { shift_instance_id: string })[];
 };
 
@@ -130,7 +133,7 @@ export async function GET(req: NextRequest) {
         .in("shift_instance_id", shiftIds),
       supabase
         .from("machines")
-        .select("id, code, name, line_id, production(shift_instance_id, ts_start, ts_end, run_time_s, good_units, scrap_units)")
+        .select("id, code, name, line_id, is_active, is_line_output, production(shift_instance_id, ts_start, ts_end, run_time_s, good_units, scrap_units)")
         .eq("org_id", plant.orgId)
         .eq("plant_id", plant.id)
         .not("is_active", "is", false)
@@ -183,7 +186,9 @@ export async function GET(req: NextRequest) {
     }
 
     // 5) Máquinas dadas de alta en LIWA, con lo último que han enviado
-    const machines = ((machinesRes.data ?? []) as unknown as MachineRow[]).map((m) => {
+    const machineRows = (machinesRes.data ?? []) as unknown as MachineRow[];
+    const outputs = outputByLine(machineRows);
+    const machines = machineRows.map((m) => {
       const shift = pickShift(shifts, m.line_id);
       const last = m.production.find((p) => p.shift_instance_id === shift?.shift_instance_id) ?? null;
       const units = unitsByMachine.get(`${shift?.shift_instance_id}|${m.id}`);
@@ -192,6 +197,7 @@ export async function GET(req: NextRequest) {
         code: m.code ?? m.name ?? "—",
         name: m.name,
         line_code: m.line_id ? codeByLine[m.line_id] ?? null : null,
+        is_output: !!m.line_id && outputs.get(m.line_id)?.id === m.id,
         units_good: units?.good ?? 0,
         units_scrap: units?.scrap ?? 0,
         ...machineState(nowTs.getTime(), shift ? Date.parse(shift.starts_at) : null, last),
@@ -231,6 +237,8 @@ export async function GET(req: NextRequest) {
         units_good: agg.good,
         units_scrap: agg.scrap,
         units_rework: 0,
+        output_machine: outputs.get(lineId)?.code ?? null,
+        units_finished_shift: finishedUnits(base, lineId, outputs.get(lineId)),
       });
     }
 

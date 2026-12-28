@@ -10,6 +10,8 @@ export type TurnoResumenRow = {
   performance: number | null;
   quality: number | null;
   oee: number | null;
+  /** Buenas de la última máquina de la línea; null si no está indicada. */
+  units_finished: number | null;
   units_total: number;
   units_good: number;
   units_scrap: number;
@@ -26,6 +28,7 @@ export type TurnoResumenSummary = {
   avg_performance: number | null;
   avg_quality: number | null;
   avg_oee: number | null;
+  total_units_finished: number | null;
   total_units_total: number;
   total_units_good: number;
   total_units_scrap: number;
@@ -49,6 +52,7 @@ export function summarizeMachineShiftRows(rows: TurnoResumenRow[]): TurnoResumen
     avg_performance: avg("performance"),
     avg_quality: avg("quality"),
     avg_oee: avg("oee"),
+    total_units_finished: rows.some((r) => r.units_finished != null) ? sum("units_finished") : null,
     total_units_total: sum("units_total"),
     total_units_good: sum("units_good"),
     total_units_scrap: sum("units_scrap"),

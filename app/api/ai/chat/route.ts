@@ -188,6 +188,8 @@ async function executeTool(
       if (!rows.length) return JSON.stringify({ error: "Sin datos de calidad para este rango" });
       result = rows.map((r: any) => ({
         linea: r.line_code,
+        unidades_terminadas_linea: r.units_finished ?? "sin indicar la última máquina",
+        nota_unidades: "las cifras siguientes suman todas las máquinas; la producción de la línea es unidades_terminadas_linea",
         unidades_totales: r.units_total,
         unidades_buenas: r.units_good,
         unidades_scrap: r.units_scrap,

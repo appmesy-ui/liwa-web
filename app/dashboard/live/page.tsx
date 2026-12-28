@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import FinishedUnits from "@/components/FinishedUnits";
 import type { MachineState } from "@/lib/live-machines";
 import { formatPlantDateTime } from "@/lib/plant-time";
 
@@ -20,6 +21,8 @@ type LiveRow = {
   units_good: number;
   units_scrap: number;
   units_rework: number;
+  output_machine: string | null;
+  units_finished_shift: number | null;
 };
 
 type LiveShift = {
@@ -37,6 +40,7 @@ type LiveMachine = {
   code: string;
   name: string | null;
   line_code: string | null;
+  is_output: boolean;
   state: MachineState;
   last_at: string | null;
   age_sec: number | null;
@@ -75,7 +79,7 @@ function fmtHMS(sec?: number | null) {
   return `${ss}s`;
 }
 
-const nf = new Intl.NumberFormat("es-ES");
+const nf = new Intl.NumberFormat("es-ES", { useGrouping: "always" } as Intl.NumberFormatOptions);
 const nf1 = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
 
 function formatPlantTime(value: string, zone?: string | null) {
@@ -290,6 +294,8 @@ export default function LiveDashboardPage() {
         />
       </section>
 
+      <FinishedUnits rows={rows} />
+
       {/* Tabla por línea */}
       <section className="liwa-panel p-4 md:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
@@ -312,15 +318,16 @@ export default function LiveDashboardPage() {
                   <th className="text-right px-3 py-2">Q (live)</th>
                   <th className="text-right px-3 py-2">OEE (live)</th>
                   <th className="text-right px-3 py-2">Tiempo planificado</th>
-                  <th className="text-right px-3 py-2">Buenas</th>
-                  <th className="text-right px-3 py-2">Scrap</th>
+                  <th className="text-right px-3 py-2">Terminadas</th>
+                  <th className="text-right px-3 py-2">Buenas (suma máq.)</th>
+                  <th className="text-right px-3 py-2">Scrap (suma máq.)</th>
                 </tr>
               </thead>
               <tbody>
                 {loading && (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-3 py-4 text-slate-400"
                     >
                       Cargando…
@@ -330,7 +337,7 @@ export default function LiveDashboardPage() {
                 {!loading && (!rows || rows.length === 0) && (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-3 py-4 text-slate-400"
                     >
                       Sin datos de producción todavía en el turno actual.
@@ -361,6 +368,9 @@ export default function LiveDashboardPage() {
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {fmtHMS(r.planned_runtime_sec)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                        {r.units_finished_shift == null ? "—" : nf.format(r.units_finished_shift)}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {nf.format(r.units_good)}
@@ -415,7 +425,7 @@ function MachineCard({ m, zone }: { m: LiveMachine; zone?: string }) {
         <div className="min-w-0">
           <div className="text-lg font-semibold">{m.code}</div>
           <div className="truncate text-xs text-slate-400">
-            {[m.name !== m.code ? m.name : null, m.line_code ? `Línea ${m.line_code}` : "Sin línea"].filter(Boolean).join(" · ")}
+            {[m.name !== m.code ? m.name : null, m.line_code ? `Línea ${m.line_code}${m.is_output ? " (última)" : ""}` : "Sin línea"].filter(Boolean).join(" · ")}
           </div>
         </div>
         <span className={`shrink-0 rounded-full border px-2 py-1 text-xs ${state.cls}`}>{state.label}</span>

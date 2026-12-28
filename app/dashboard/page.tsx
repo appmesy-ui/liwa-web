@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import FinishedUnits from "@/components/FinishedUnits";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import {
   AlertTriangle,
@@ -25,6 +26,9 @@ type KpiRow = {
   performance: number | null;
   quality: number | null;
   oee: number | null;
+  output_machine?: string | null;
+  units_finished?: number | null;
+  units_finished_shift?: number | null;
   trend_pp?: number | null;
   spark?: number[] | null;
 };
@@ -711,6 +715,15 @@ export default function DashboardPage() {
             />
           </OeeHero>
         </div>
+
+        {!loading && rowsForAgg.length > 0 && (
+          <div className="mb-8">
+            <FinishedUnits
+              rows={rowsForAgg}
+              rangeLabel={range === "24h" ? "Turnos de las últimas 24 h" : range === "7d" ? "Turnos de 7 días" : "Turnos de 30 días"}
+            />
+          </div>
+        )}
 
         {err && (
           <div className="mb-6 rounded-xl border border-rose-400/30 bg-rose-400/10 px-4 py-3 text-rose-200">

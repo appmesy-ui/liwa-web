@@ -262,6 +262,7 @@ export default function TurnoResumenReportPage() {
       "performance_machine_aggregate_provisional",
       "quality_machine_aggregate_provisional",
       "oee_machine_aggregate_provisional",
+      "units_finished_line",
       "units_good_machine_counts",
       "units_scrap_machine_counts",
       "units_total_machine_counts",
@@ -285,6 +286,7 @@ export default function TurnoResumenReportPage() {
         r.performance,
         r.quality,
         r.oee,
+        r.units_finished ?? "",
         r.units_good,
         r.units_scrap,
         r.units_total,
@@ -333,7 +335,7 @@ export default function TurnoResumenReportPage() {
 
   function formatNumber(value?: number | null) {
     if (value === null || value === undefined) return "--";
-    return value.toLocaleString("es-ES");
+    return new Intl.NumberFormat("es-ES", { useGrouping: "always" } as Intl.NumberFormatOptions).format(value);
   }
 
   function formatMinutes(value?: number | null) {
@@ -574,7 +576,18 @@ export default function TurnoResumenReportPage() {
             </p>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-4">
+            <div className="rounded-xl border border-cyan-300/30 bg-slate-950/70 p-4">
+              <div className="text-xs text-slate-400">Unidades terminadas</div>
+              <div className="mt-1 text-2xl font-semibold">
+                {summary?.total_units_finished == null ? "—" : formatNumber(summary.total_units_finished)}
+              </div>
+              <div className="text-xs text-slate-400">
+                {summary && summary.total_shifts > 0 && summary.total_units_finished == null
+                  ? "Indica la última máquina de la línea en Configuración"
+                  : "Buenas de la última máquina de cada línea"}
+              </div>
+            </div>
             <div className="rounded-xl border border-white/10 bg-slate-950/70 p-4">
               <div className="text-xs text-slate-400">Unidades totales</div>
               <div className="mt-1 text-2xl font-semibold">
@@ -675,6 +688,7 @@ export default function TurnoResumenReportPage() {
                       Calidad
                     </th>
                     <th className="px-3 py-2 text-right font-medium">OEE agregado</th>
+                    <th className="px-3 py-2 text-right font-medium">Terminadas</th>
                     <th className="px-3 py-2 text-right font-medium">
                       U. buenas
                     </th>
@@ -716,6 +730,9 @@ export default function TurnoResumenReportPage() {
                       </td>
                       <td className="px-3 py-2 text-right">
                         {formatPct(r.oee)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold">
+                        {r.units_finished == null ? "—" : formatNumber(r.units_finished)}
                       </td>
                       <td className="px-3 py-2 text-right">
                         {formatNumber(r.units_good)}
