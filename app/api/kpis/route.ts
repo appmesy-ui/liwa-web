@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+import { plannedShare } from "@/lib/planned-stops";
 import { NextRequest, NextResponse } from "next/server";
 import { requireOrg } from "@/lib/auth/org-access";
 import { createClient } from "@supabase/supabase-js";
@@ -66,7 +67,7 @@ type LineAgg = {
   wQ: number;
   weight: number;
   // para no sumar dos veces el mismo turno en linePlanned
-  seenShifts: Set<string>;
+  seenShifts: Map<string, number>;
 };
 
 // Helper: limita un número a [0, 1] preservando null
@@ -211,7 +212,7 @@ export async function GET(req: NextRequest) {
           wP: 0,
           wQ: 0,
           weight: 0,
-          seenShifts: new Set<string>(),
+          seenShifts: new Map<string, number>(),
         };
         byLine.set(lineId, agg);
       }
@@ -244,7 +245,11 @@ export async function GET(req: NextRequest) {
       const overlapStart = sStart < fromTs ? fromTs : sStart;
       const overlapEnd = sEnd > toTs ? toTs : sEnd;
       const diffMs = overlapEnd.getTime() - overlapStart.getTime();
-      const plannedOverlapSec = diffMs > 0 ? diffMs / 1000 : 0;
+      const plannedOverlapSec = plannedShare(
+        diffMs > 0 ? diffMs / 1000 : 0,
+        (sEnd.getTime() - sStart.getTime()) / 1000,
+        rowAny.planned_time_s
+      );
 
       if (plannedOverlapSec <= 0) {
         continue;
@@ -257,9 +262,11 @@ export async function GET(req: NextRequest) {
       agg.weight += plannedOverlapSec;
 
       // Tiempo planificado de línea: solo una vez por turno+línea
-      if (!agg.seenShifts.has(shiftId)) {
-        agg.linePlanned += plannedOverlapSec;
-        agg.seenShifts.add(shiftId);
+      // La línea cuenta una vez por turno, con la máquina de más tiempo planificado.
+      const counted = agg.seenShifts.get(shiftId) ?? 0;
+      if (plannedOverlapSec > counted) {
+        agg.linePlanned += plannedOverlapSec - counted;
+        agg.seenShifts.set(shiftId, plannedOverlapSec);
       }
     }
 

@@ -6,10 +6,10 @@ export type TurnoResumenRow = {
   shift_start: string;
   shift_end: string;
   production_machine_count: number;
-  availability: number;
-  performance: number;
-  quality: number;
-  oee: number;
+  availability: number | null;
+  performance: number | null;
+  quality: number | null;
+  oee: number | null;
   units_total: number;
   units_good: number;
   units_scrap: number;
@@ -38,7 +38,11 @@ export type TurnoResumenSummary = {
 
 export function summarizeMachineShiftRows(rows: TurnoResumenRow[]): TurnoResumenSummary {
   const sum = (field: keyof TurnoResumenRow) => rows.reduce((acc, r) => acc + Number(r[field] ?? 0), 0);
-  const avg = (field: keyof TurnoResumenRow) => rows.length ? sum(field) / rows.length : null;
+  // Un turno sin tiempo planificado no tiene porcentaje: no cuenta como 0 %.
+  const avg = (field: keyof TurnoResumenRow) => {
+    const known = rows.filter((r) => r[field] !== null);
+    return known.length ? sum(field) / known.length : null;
+  };
   return {
     total_shifts: rows.length,
     avg_availability: avg("availability"),

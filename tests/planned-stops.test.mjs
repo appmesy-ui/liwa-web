@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeSpans, plannedSeconds, productionSpans, stopInShift } from "../lib/planned-stops.ts";
+import { mergeSpans, plannedSeconds, plannedShare, productionSpans, stopInShift } from "../lib/planned-stops.ts";
 
 const at = (s) => Date.parse(s);
 const shift = (a, b) => ({ start: at(a), end: at(b) });
@@ -36,4 +36,19 @@ test("la noche del cambio de hora usa la hora nueva", () => {
 });
 test("fuera del turno no cabe", () => {
   assert.equal(stopInShift(shift("2027-01-20T05:00:00Z", "2027-01-20T13:00:00Z"), "13:50", "14:10", "Europe/Madrid"), null);
+});
+test("un paro planificado se descuenta una sola vez", () => {
+  const min = (a, b) => ({ start: a * 60_000, end: b * 60_000 });
+  // Clasificado, sin nada en el calendario.
+  assert.equal(plannedSeconds(0, 480 * 60_000, [], [min(60, 90)]), 450 * 60);
+  // En el calendario (hueco 60-90) y además clasificado, algo más largo.
+  assert.equal(plannedSeconds(0, 480 * 60_000, [min(0, 60), min(90, 480)], [min(58, 95)]), 443 * 60);
+  // Dos registros del mismo rato.
+  assert.equal(plannedSeconds(0, 480 * 60_000, [], [min(60, 90), min(70, 100)]), 440 * 60);
+});
+test("el peso del turno es su tiempo planificado", () => {
+  assert.equal(plannedShare(28800, 28800, 28800), 28800);
+  assert.equal(plannedShare(14400, 28800, 21600), 10800);
+  assert.equal(plannedShare(28800, 28800, 0), 0);
+  assert.equal(plannedShare(28800, 28800, null), 28800);
 });
