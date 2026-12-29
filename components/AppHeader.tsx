@@ -73,6 +73,7 @@ export default function AppHeader({ orgName, userEmail, fromISO, toISO }: Props)
   if (
     pathname.startsWith("/signin") ||
     pathname.startsWith("/signup") ||
+    pathname.startsWith("/tablet") ||
     pathname.startsWith("/invite")
   ) {
     return null;
