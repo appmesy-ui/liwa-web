@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireIngestOrgs } from "@/lib/auth/org-access";
 import { pickShift } from "@/lib/shifts";
 import type { ShiftWithLines } from "@/lib/shifts";
+import { machineCause } from "@/lib/machine-cause";
+import type { CauseNode } from "@/lib/machine-cause";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -58,6 +60,23 @@ export async function POST(req: NextRequest) {
     const items: EventIngestPayload[] = Array.isArray(body) ? body : [body];
 
     const results: any[] = [];
+
+    // Causas de cada empresa, leídas una sola vez por envío.
+    const causes = new Map<string, Promise<CauseNode[]>>();
+    const causesOf = (orgId: string) => {
+      let nodes = causes.get(orgId);
+      if (!nodes) {
+        nodes = (async () => {
+          const { data, error } = await supabase.from("taxonomy_nodes")
+            .select("id, parent_id, name, plant_id, is_active, is_planned, requires_detail").eq("org_id", orgId);
+          // Sin causas el paro entra pendiente: mejor eso que perderlo.
+          if (error) console.warn("[events/ingest] causes failed:", error.code);
+          return (data ?? []) as CauseNode[];
+        })();
+        causes.set(orgId, nodes);
+      }
+      return nodes;
+    };
 
     for (const item of items) {
       const {
@@ -134,6 +153,10 @@ export async function POST(req: NextRequest) {
       const shiftId =
         pickShift((shifts ?? []) as ShiftWithLines[], machine.line_id)?.shift_instance_id ?? null;
 
+      const cause = status === "pending" && notes
+        ? machineCause(await causesOf(org_id), plant_id, { notes, is_planned, seconds: durationSecRaw })
+        : null;
+
       const row: any = {
         org_id,
         plant_id,
@@ -143,7 +166,8 @@ export async function POST(req: NextRequest) {
         started_at: startIso,
         ended_at: endIso,
         is_planned,
-        status,
+        status: cause ? "classified" : status,
+        taxonomy_node_id: cause,
         source,
         notes: notes ?? "ingested from Gateway",
       };
