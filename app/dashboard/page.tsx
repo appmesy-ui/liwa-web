@@ -3,10 +3,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import TopNav from "@/components/TopNav";
 import OeeRing from "@/components/OeeRing";
+import Picker, { Option } from "@/components/Picker";
 import { KpiRow, clamp01, level, lineCode, nf, pct, total, totals, trend } from "@/lib/dashboard";
 import { font } from "@/lib/font";
 import { RANGES, Range, periodOf } from "@/lib/ranges";
@@ -48,21 +49,6 @@ function Trend({ values }: { values: number[] }) {
 
 /** Elegir líneas. Sin ninguna marcada se ven todas. */
 function LinePicker({ codes, selected, onChange }: { codes: string[]; selected: string[]; onChange: (next: string[]) => void }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-
   if (!codes.length) return null;
   if (codes.length === 1) return <span className={s.soft}>Línea {codes[0]}</span>;
 
@@ -71,23 +57,13 @@ function LinePicker({ codes, selected, onChange }: { codes: string[]; selected: 
     const next = selected.includes(code) ? selected.filter((c) => c !== code) : [...selected, code].sort();
     onChange(next.length === codes.length ? [] : next);
   };
-  const option = (text: string, on: boolean, onClick: () => void) => (
-    <button key={text} type="button" role="menuitemcheckbox" aria-checked={on} onClick={onClick}>{text}</button>
-  );
-
   return (
-    <div className={s.picker} ref={box}>
-      <button type="button" className={s.pick} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {label}
-        <svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.5 6 6l4.5-4.5" /></svg>
-      </button>
-      {open && (
-        <div className={s.menu} role="menu" aria-label="Líneas">
-          {option("Todas las líneas", !selected.length, () => onChange([]))}
-          {codes.map((code) => option(code, selected.includes(code), () => toggle(code)))}
-        </div>
-      )}
-    </div>
+    <Picker label={label} name="Líneas">
+      {() => <>
+        <Option on={!selected.length} onClick={() => onChange([])}>Todas las líneas</Option>
+        {codes.map((code) => <Option key={code} on={selected.includes(code)} onClick={() => toggle(code)}>{code}</Option>)}
+      </>}
+    </Picker>
   );
 }
 
