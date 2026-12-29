@@ -4,7 +4,7 @@ import { requireIngestOrgs } from "@/lib/auth/org-access";
 import { pickShift } from "@/lib/shifts";
 import type { ShiftWithLines } from "@/lib/shifts";
 import { machineCause } from "@/lib/machine-cause";
-import type { CauseNode } from "@/lib/machine-cause";
+import type { CauseNode, CauseRule } from "@/lib/machine-cause";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -62,20 +62,24 @@ export async function POST(req: NextRequest) {
     const results: any[] = [];
 
     // Causas de cada empresa, leídas una sola vez por envío.
-    const causes = new Map<string, Promise<CauseNode[]>>();
+    const causes = new Map<string, Promise<{ nodes: CauseNode[]; rules: CauseRule[] }>>();
     const causesOf = (orgId: string) => {
-      let nodes = causes.get(orgId);
-      if (!nodes) {
-        nodes = (async () => {
-          const { data, error } = await supabase.from("taxonomy_nodes")
-            .select("id, parent_id, name, plant_id, is_active, is_planned, requires_detail").eq("org_id", orgId);
+      let known = causes.get(orgId);
+      if (!known) {
+        known = (async () => {
+          const [tree, taught] = await Promise.all([
+            supabase.from("taxonomy_nodes")
+              .select("id, parent_id, name, plant_id, is_active, is_planned, requires_detail").eq("org_id", orgId),
+            supabase.from("machine_cause_rules").select("plant_id, said_key, taxonomy_node_id").eq("org_id", orgId),
+          ]);
           // Sin causas el paro entra pendiente: mejor eso que perderlo.
+          const error = tree.error ?? taught.error;
           if (error) console.warn("[events/ingest] causes failed:", error.code);
-          return (data ?? []) as CauseNode[];
+          return { nodes: (tree.data ?? []) as CauseNode[], rules: (taught.data ?? []) as CauseRule[] };
         })();
-        causes.set(orgId, nodes);
+        causes.set(orgId, known);
       }
-      return nodes;
+      return known;
     };
 
     for (const item of items) {
@@ -153,8 +157,9 @@ export async function POST(req: NextRequest) {
       const shiftId =
         pickShift((shifts ?? []) as ShiftWithLines[], machine.line_id)?.shift_instance_id ?? null;
 
-      const cause = status === "pending" && notes
-        ? machineCause(await causesOf(org_id), plant_id, { notes, is_planned, seconds: durationSecRaw })
+      const known = status === "pending" && notes ? await causesOf(org_id) : null;
+      const cause = known
+        ? machineCause(known.nodes, plant_id, { notes, is_planned, seconds: durationSecRaw }, known.rules)
         : null;
 
       const row: any = {

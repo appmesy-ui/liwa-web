@@ -7,7 +7,8 @@ import { useParams, useRouter } from "next/navigation";
 import { formatPlantDateTime } from "@/lib/plant-time";
 
 // Tipos de la API
-type TaxTree = { id: string; name: string; requires_detail: boolean | null; children: TaxTree[] };
+type TaxTree = { id: string; name: string; requires_detail: boolean | null; is_planned: boolean | null; children: TaxTree[] };
+type Learn = { said: string; is_planned: boolean; others: number };
 type EventRow = {
   id: string;
   startup_gap?: boolean;
@@ -39,6 +40,8 @@ export default function Page() {
   const [event, setEvent] = useState<EventRow | null>(null);
   const [tree, setTree] = useState<TaxTree[]>([]);
   const [notes, setNotes] = useState("");
+  const [learn, setLearn] = useState<Learn | null>(null);
+  const [remember, setRemember] = useState(true);
 
   // Selecciones SIEMPRE empiezan vacías:
   const [selL1, setSelL1] = useState<string>("");
@@ -60,6 +63,9 @@ export default function Page() {
         setEvent(j.event as EventRow);
         setTree((j.taxonomy_tree ?? []) as TaxTree[]);
         setNotes((j.event?.notes ?? "") as string);
+
+        setLearn((j.learn ?? null) as Learn | null);
+        setRemember(true);
 
         // Limpieza explícita por si venimos de otra pantalla con estado en memoria
         setSelL1("");
@@ -134,6 +140,11 @@ export default function Page() {
       l2Options.find((n) => n.id === selL2)?.requires_detail ??
       l1Options.find((n) => n.id === selL1)?.requires_detail) ?? false;
 
+  // Solo se recuerda una causa final y del mismo tipo que mandó la máquina.
+  const leaf = idMap.get(selectedLeafId);
+  const canRemember = !!learn && !!leaf && leaf.children.length === 0 && !leaf.requires_detail &&
+    (leaf.is_planned === true) === learn.is_planned;
+
   // --- Guardar ---
   async function save() {
     if (!event) return;
@@ -151,11 +162,12 @@ export default function Page() {
         const res = await fetch(`/api/${event.id}/classify`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ taxonomy_node_id: selectedLeafId, notes }),
+          body: JSON.stringify({ taxonomy_node_id: selectedLeafId, notes, remember: canRemember && remember }),
         });
         const j = await res.json().catch(() => ({}));
         if (!res.ok || j?.ok === false) throw new Error(j?.error ?? `HTTP ${res.status}`);
-        router.push("/pending");
+        if (j.learn_error) alert(j.learn_error);
+        router.push(j.learned ? `/pending?aprendido=${j.learned.others}` : "/pending");
         router.refresh();
       } catch (e: any) {
         alert(e?.message ?? String(e));
@@ -347,6 +359,34 @@ export default function Page() {
                   {selectedLeafRequiresDetail && (
                     <div className="text-xs text-amber-300">
                       Este motivo sugiere añadir detalle.
+                    </div>
+                  )}
+
+                  {learn && (
+                    <div className="rounded-xl border border-cyan-300/20 bg-cyan-400/5 p-3 text-sm">
+                      <p className="text-slate-300">La máquina dijo: <strong className="text-slate-100">«{learn.said}»</strong></p>
+                      {leaf && !canRemember ? (
+                        <p className="mt-2 text-xs text-slate-400">
+                          {leaf.children.length > 0
+                            ? "Elige el nivel 3 para que LIWA pueda recordarla."
+                            : "Esta causa se guarda solo en este paro."}
+                        </p>
+                      ) : (
+                        <label className="mt-2 flex cursor-pointer items-start gap-2">
+                          <input
+                            type="checkbox"
+                            className="!w-auto mt-1 shrink-0 accent-cyan-400"
+                            checked={remember}
+                            onChange={(e) => setRemember(e.target.checked)}
+                          />
+                          <span>
+                            Recordar esta causa para los próximos paros con ese texto
+                            {learn.others > 0 && (learn.others === 1
+                              ? " y ponerla también en el otro pendiente que lo tiene"
+                              : ` y ponerla también en los otros ${learn.others} pendientes que lo tienen`)}
+                          </span>
+                        </label>
+                      )}
                     </div>
                   )}
 
