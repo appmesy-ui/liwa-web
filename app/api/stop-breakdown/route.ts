@@ -42,9 +42,9 @@ export async function GET(req: NextRequest) {
       auth: { persistSession: false },
     }).schema("liwa" as any) as any;
 
-    const [events, calendar, machines] = await Promise.all([
+    const [events, calendar, machines, micro] = await Promise.all([
       allRows<StopEvent>((a, b) => db.from("v_events_ui")
-        .select("line_id, machine_id, started_at, ended_at, is_planned, status, level1, level2, level3")
+        .select("line_id, machine_id, started_at, ended_at, is_planned, status, level1, level2, level3, taxonomy_node_id, notes")
         .eq("org_id", orgId).lt("started_at", to).or(`ended_at.is.null,ended_at.gt.${from}`)
         .order("started_at").order("id").range(a, b)),
       allRows<CalendarStop>((a, b) => db.from("planned_windows")
@@ -55,12 +55,17 @@ export async function GET(req: NextRequest) {
       allRows<{ id: string; line_id: string }>((a, b) => db.from("machines")
         .select("id, line_id").eq("org_id", orgId).eq("is_active", true).not("line_id", "is", null)
         .order("id").range(a, b)),
+      allRows<{ l3_id: string }>((a, b) => db.from("microstop_defaults")
+        .select("l3_id").eq("org_id", orgId).order("l3_id").range(a, b)),
     ]);
 
     const machinesByLine = new Map<string, string[]>();
     for (const m of machines) machinesByLine.set(m.line_id, [...(machinesByLine.get(m.line_id) ?? []), m.id]);
 
-    return NextResponse.json({ ok: true, from, to, ...stopBreakdown(events, calendar, machinesByLine, { start, end }, now) });
+    const microstopIds = new Set(micro.map((m) => m.l3_id));
+    return NextResponse.json({
+      ok: true, from, to, ...stopBreakdown(events, calendar, machinesByLine, { start, end }, now, microstopIds),
+    });
   } catch (err: any) {
     console.error("GET /api/stop-breakdown error", err);
     return NextResponse.json({ ok: false, error: "No se ha podido leer el reparto de paros." }, { status: 500 });
