@@ -49,3 +49,13 @@ export function trend(values: number[]) {
   const points = (values[values.length - 1] - values[0]) * 100;
   return Math.abs(points) < 0.05 ? 0 : points;
 }
+
+export const nf = new Intl.NumberFormat("es-ES", { useGrouping: "always" } as Intl.NumberFormatOptions);
+
+type FinishedRow = Pick<KpiRow, "units_finished" | "units_finished_shift">;
+
+/** Suma de las líneas que tienen el dato. Null si ninguna lo tiene. */
+export const total = (rows: FinishedRow[], field: keyof FinishedRow) => {
+  const known = rows.filter((r) => r[field] != null);
+  return known.length ? known.reduce((sum, r) => sum + Number(r[field]), 0) : null;
+};

@@ -47,3 +47,11 @@ export function finishedUnits(
     r.line_id === lineId && r.machine_id === output.id && inShift(r.shift_instance_id)
       ? sum + Number(r.good_units ?? 0) : sum, 0);
 }
+
+export type LinePlace = { code: string | null; line_position?: number | null; is_output: boolean };
+
+/** Orden dentro de la línea: el puesto elegido, luego las que no lo tienen, y la última máquina siempre al final. */
+export const byLinePlace = (a: LinePlace, b: LinePlace) =>
+  Number(a.is_output) - Number(b.is_output) ||
+  (a.line_position ?? 9999) - (b.line_position ?? 9999) ||
+  (a.code ?? "").localeCompare(b.code ?? "");

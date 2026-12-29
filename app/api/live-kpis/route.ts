@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-import { finishedUnits, outputByLine } from "@/lib/line-output";
+import { byLinePlace, finishedUnits, outputByLine } from "@/lib/line-output";
 import { loadOpenShifts } from "@/lib/open-shifts";
 import { machineState } from "@/lib/live-machines";
 import type { LastWindow } from "@/lib/live-machines";
@@ -59,6 +59,7 @@ type MachineRow = {
   line_id: string | null;
   is_active: boolean | null;
   is_line_output: boolean | null;
+  line_position: number | null;
   production: (LastWindow & { shift_instance_id: string })[];
 };
 
@@ -133,7 +134,7 @@ export async function GET(req: NextRequest) {
         .in("shift_instance_id", shiftIds),
       supabase
         .from("machines")
-        .select("id, code, name, line_id, is_active, is_line_output, production(shift_instance_id, ts_start, ts_end, run_time_s, good_units, scrap_units)")
+        .select("id, code, name, line_id, is_active, is_line_output, line_position, production(shift_instance_id, ts_start, ts_end, run_time_s, good_units, scrap_units)")
         .eq("org_id", plant.orgId)
         .eq("plant_id", plant.id)
         .not("is_active", "is", false)
@@ -198,11 +199,17 @@ export async function GET(req: NextRequest) {
         name: m.name,
         line_code: m.line_id ? codeByLine[m.line_id] ?? null : null,
         is_output: !!m.line_id && outputs.get(m.line_id)?.id === m.id,
+        line_position: m.line_position,
         units_good: units?.good ?? 0,
         units_scrap: units?.scrap ?? 0,
         ...machineState(nowTs.getTime(), shift ? Date.parse(shift.starts_at) : null, last),
       };
     });
+    // Por línea y en el orden en que pasa el producto; las que no tienen línea, al final
+    machines.sort((a, b) =>
+      Number(!a.line_code) - Number(!b.line_code) ||
+      (a.line_code ?? "").localeCompare(b.line_code ?? "") ||
+      byLinePlace(a, b));
 
     const rowsOut: any[] = [];
 

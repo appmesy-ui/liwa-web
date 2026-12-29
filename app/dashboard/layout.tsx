@@ -52,8 +52,8 @@ export default function DashboardLayout({
     );
   }
 
-  // El Dashboard lleva su propio menú y ocupa toda la pantalla
-  if (pathname === "/dashboard") return <>{children}</>;
+  // Dashboard y Live llevan su propio menú y ocupan toda la pantalla
+  if (pathname === "/dashboard" || pathname === "/dashboard/live") return <>{children}</>;
 
   return (
     <div className="min-h-screen bg-[#050b18] text-slate-100">
