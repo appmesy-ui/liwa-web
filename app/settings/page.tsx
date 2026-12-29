@@ -8,6 +8,7 @@ import Link from "next/link";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import { formatPlantClock, formatPlantDateTime, formatCalendarDate, plantCalendarDate, requirePlantTimezone } from "@/lib/plant-time";
 import ShiftStops from "./ShiftStops";
+import TabletCauses from "./TabletCauses";
 
 /* ==== Tipos ==== */
 type Plant = {
@@ -671,6 +672,7 @@ function MachinesTab({
   const [editCycle, setEditCycle] = useState<string>("60");
   const [editOutput, setEditOutput] = useState(false);
   const [editActive, setEditActive] = useState(true);
+  const [tabletMachine, setTabletMachine] = useState<Machine | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -1080,6 +1082,12 @@ function MachinesTab({
         </Modal>
       )}
 
+      {tabletMachine && (
+        <Modal title={`Tablet de ${tabletMachine.name}`} onClose={() => setTabletMachine(null)}>
+          <TabletCauses machineId={tabletMachine.id} onClose={() => setTabletMachine(null)} />
+        </Modal>
+      )}
+
       {loading ? (
         <SkeletonTable />
       ) : err ? (
@@ -1122,6 +1130,10 @@ function MachinesTab({
                 <td className="text-right">
                   <button className="link" onClick={() => openEdit(r)}>
                     Editar
+                  </button>
+                  <span className="mx-1 text-slate-600">/</span>
+                  <button className="link" onClick={() => setTabletMachine(r)}>
+                    Tablet
                   </button>
                   <span className="mx-1 text-slate-600">/</span>
                   <button className="link" onClick={() => toggleActive(r)}>
