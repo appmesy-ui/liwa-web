@@ -1,8 +1,10 @@
-import { Fragment, useMemo } from "react";
+import { Fragment, ReactNode, useMemo } from "react";
 import { duration } from "@/lib/live-view";
 import { Lane, stoppedShare } from "@/lib/stop-timeline";
-import { clock, moment } from "./format";
-import a from "./availability.module.css";
+import { isLong } from "@/lib/production-detail";
+import Axis from "./Axis";
+import { clock } from "./format";
+import a from "./detail.module.css";
 
 const KINDS = [
   ["No planificado", a.unplanned],
@@ -12,7 +14,7 @@ const KINDS = [
 const HOUR = 3600;
 
 function LaneChart({ lane, seconds, from, zone }: { lane: Lane; seconds: number; from: number; zone?: string | null }) {
-  const long = seconds > 36 * HOUR;
+  const long = isLong(seconds);
   const bins = seconds > 10 * 24 * HOUR ? 180 : 168;
   const paths = useMemo(() => {
     if (!long) return null;
@@ -46,13 +48,14 @@ function LaneChart({ lane, seconds, from, zone }: { lane: Lane; seconds: number;
   );
 }
 
-/** Cuándo paró cada máquina. En rangos largos, la altura es la parte de cada tramo que estuvo parada. */
-export default function Timeline({ lanes, from, to, zone }: { lanes: Lane[]; from: string; to: string; zone?: string | null }) {
+/** Cuándo paró cada máquina. En rangos largos, la altura es la parte de cada tramo que estuvo parada. Lo que se añade dentro comparte el eje. */
+export default function Timeline({ lanes, from, to, zone, children }: {
+  lanes: Lane[]; from: string; to: string; zone?: string | null; children?: ReactNode;
+}) {
   const start = Date.parse(from);
   const seconds = (Date.parse(to) - start) / 1000;
-  const long = seconds > 36 * HOUR;
+  const long = isLong(seconds);
   const many = new Set(lanes.map((l) => l.line_code)).size > 1;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((p) => start + p * seconds * 1000);
   return (
     <section className={a.panel}>
       <div className={a.head}>
@@ -67,10 +70,9 @@ export default function Timeline({ lanes, from, to, zone }: { lanes: Lane[]; fro
             <LaneChart lane={lane} seconds={seconds} from={start} zone={zone} />
           </Fragment>
         ))}
-        <span className={a.unit}>{long && "Parte parada"}</span>
-        <div className={a.axis}>
-          {ticks.map((t, i) => <span key={t}>{long || i % 2 === 0 && i < 4 ? moment(t, zone).slice(0, long ? moment(t, zone).indexOf(",") : undefined) : clock(t, zone)}</span>)}
-        </div>
+        {children}
+        <span className={a.unit}>{long && !children && "Parte parada"}</span>
+        <Axis from={from} to={to} zone={zone} />
       </div>
     </section>
   );

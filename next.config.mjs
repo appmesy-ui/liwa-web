@@ -10,6 +10,12 @@ const nextConfig = {
         destination: "/signin",
         permanent: false, // 307 redirect
       },
+      // Los tres detalles de línea son ahora una sola pantalla
+      {
+        source: "/dashboard/:metric(availability|performance|quality)/:line",
+        destination: "/dashboard/line/:line",
+        permanent: false,
+      },
     ];
   },
 };

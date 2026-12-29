@@ -2,14 +2,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { NO_CAUSE } from "@/lib/stop-breakdown";
 import type { StopGroup, StopType } from "@/lib/stop-breakdown";
-import { stops, whole } from "./format";
-import a from "./availability.module.css";
+import { stops, whole } from "../_detail/format";
+import { Chevron } from "../_detail/parts";
+import a from "../_detail/detail.module.css";
 
 const SHOWN = 6;
-
-export const Chevron = ({ open }: { open?: boolean }) => (
-  <svg className={a.chevron} data-open={open} viewBox="0 0 8 12" aria-hidden="true"><path d="M1.5 1.5 6 6l-4.5 4.5" /></svg>
-);
 
 function TypeRow({ type, first }: { type: StopType; first: boolean }) {
   const [open, setOpen] = useState(first);

@@ -274,7 +274,7 @@ export default function DashboardPage() {
                     const values = (r.spark ?? []).filter((v): v is number => v != null);
                     return (
                       <tr key={lineCode(r)}>
-                        <td>{lineCode(r)}</td>
+                        <td><Link href={`/dashboard/line/${encodeURIComponent(lineCode(r))}${query}`}>{lineCode(r)}</Link></td>
                         {(["availability", "performance", "quality", "oee"] as const).map((key) => (
                           <td key={key} data-low={key !== "oee" && clamp01(r[key]) < 0.75}>
                             {pct(r[key])} %
