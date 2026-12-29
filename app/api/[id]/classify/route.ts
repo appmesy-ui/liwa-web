@@ -2,6 +2,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
+import { MICROSTOP_SECONDS, machineCause, machineSaid, noteWithSaid, plainText } from "@/lib/machine-cause";
+import type { CauseNode } from "@/lib/machine-cause";
 
 // ===== Tipos =====
 type EventRow = {
@@ -17,7 +19,21 @@ type EventRow = {
   duration_s: number | null;
   notes: string | null;
   classified_at: string | null;
+  status: string | null;
+  source: string | null;
+  is_planned: boolean;
 };
+
+const EVENT_COLUMNS =
+  "id,org_id,plant_id,startup_gap,line_id,machine_id,taxonomy_node_id,started_at,ended_at,duration_s,notes,classified_at,status,source,is_planned";
+
+/** El texto de la máquina que se puede enseñar con este paro, o null. */
+function teachable(ev: EventRow): string | null {
+  if (ev.startup_gap || !["auto", "api"].includes(ev.source ?? "")) return null;
+  if (!ev.is_planned && (ev.duration_s ?? 0) <= MICROSTOP_SECONDS) return null;
+  const said = machineSaid(ev.notes);
+  return said && said.length <= 200 ? said : null;
+}
 
 type TaxFlat = {
   id: string;
@@ -25,12 +41,14 @@ type TaxFlat = {
   code: string | null;
   parent_id: string | null;
   requires_detail: boolean | null;
+  is_planned: boolean | null;
 };
 
 type TaxTree = {
   id: string;
   name: string;
   requires_detail: boolean | null;
+  is_planned: boolean | null;
   children: TaxTree[];
 };
 
@@ -44,6 +62,7 @@ function buildTree(flat: TaxFlat[]): TaxTree[] {
       id: n.id,
       name: n.name,
       requires_detail: n.requires_detail ?? null,
+      is_planned: n.is_planned ?? null,
       children: [],
     });
   }
@@ -73,9 +92,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
     // 1) Evento
     const { data: ev, error: evErr } = await db
       .from("events")
-      .select(
-        "id,org_id,plant_id,startup_gap,line_id,machine_id,taxonomy_node_id,started_at,ended_at,duration_s,notes,classified_at"
-      )
+      .select(EVENT_COLUMNS)
       .eq("id", id)
       .limit(1)
       .maybeSingle<EventRow>();
@@ -111,7 +128,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
     // 3) Taxonomía (plana + árbol)
     const { data: tax, error: taxErr } = await db
       .from("taxonomy_nodes")
-      .select("id,name,code,parent_id,requires_detail,is_active")
+      .select("id,name,code,parent_id,plant_id,requires_detail,is_active,is_planned")
       .eq("is_active", true)
       .eq("org_id", ev.org_id)
       .or(`plant_id.is.null,plant_id.eq.${ev.plant_id}`)
@@ -127,9 +144,28 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
       code: (t.code ?? null) as string | null,
       parent_id: (t.parent_id ?? null) as string | null,
       requires_detail: (t.requires_detail ?? null) as boolean | null,
+      is_planned: (t.is_planned ?? null) as boolean | null,
     })) as TaxFlat[];
 
     const tree = buildTree(flat);
+
+    // Qué puede aprender LIWA de este paro: el texto de la máquina y a cuántos más afecta.
+    // Un texto que ya es el nombre de una causa no hace falta enseñarlo.
+    let learn: { said: string; is_planned: boolean; others: number } | null = null;
+    const said = ev.status === "pending" ? teachable(ev) : null;
+    if (said && !machineCause((tax ?? []) as CauseNode[], ev.plant_id, {
+      notes: said, is_planned: ev.is_planned, seconds: ev.duration_s ?? 0,
+    })) {
+      const { data: same } = await db.from("events").select("id,notes,is_planned,duration_s,source")
+        .eq("plant_id", ev.plant_id).eq("status", "pending").eq("startup_gap", false)
+        .eq("is_planned", ev.is_planned).neq("id", ev.id).limit(1000);
+      const key = plainText(said);
+      const others = ((same ?? []) as EventRow[]).filter((e) => {
+        const text = teachable(e);
+        return text !== null && plainText(text) === key;
+      }).length;
+      learn = { said, is_planned: ev.is_planned, others };
+    }
 
     return NextResponse.json({
       ok: true,
@@ -141,6 +177,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
       },
       taxonomy_flat: flat,
       taxonomy_tree: tree,
+      learn,
     });
   } catch (err: any) {
     return NextResponse.json(
@@ -180,6 +217,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       );
     }
 
+    // Lo que se enseña es lo que dijo la máquina, no las notas que se guardan ahora.
+    let said: { plant_id: string; text: string } | null = null;
+    if (body?.remember === true) {
+      const { data: before } = await db.from("events").select(EVENT_COLUMNS).eq("id", id).maybeSingle<EventRow>();
+      const text = before && before.status === "pending" ? teachable(before) : null;
+      if (before && text) said = { plant_id: before.plant_id, text };
+    }
+
     const update: any = {
       taxonomy_node_id,
       status: "classified", // 🔹 Marcamos como clasificado
@@ -188,7 +233,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     };
 
     if (notes !== null) {
-      update.notes = notes; // permitimos cadena vacía, pero no undefined
+      update.notes = said ? noteWithSaid(said.text, notes) : notes; // permitimos cadena vacía, pero no undefined
     }
 
     const { data, error } = await db
@@ -209,7 +254,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       );
     }
 
-    return NextResponse.json({ ok: true, event: data });
+    // El paro ya está clasificado: si no se puede recordar, se dice, pero no se pierde.
+    let learned: { said: string; others: number } | null = null;
+    let learn_error: string | null = null;
+    if (said) {
+      const { data: others, error: teachErr } = await db.rpc("teach_machine_cause", {
+        p_plant_id: said.plant_id, p_said: said.text, p_taxonomy_node_id: taxonomy_node_id,
+      });
+      if (teachErr) {
+        console.error("[classify] teach failed:", teachErr.code, teachErr.message);
+        learn_error = "El paro está clasificado, pero LIWA no ha podido recordar la causa.";
+      } else {
+        learned = { said: said.text, others: Number(others ?? 0) };
+      }
+    }
+
+    return NextResponse.json({ ok: true, event: data, learned, learn_error });
   } catch (err: any) {
     return NextResponse.json(
       { ok: false, error: String(err?.message ?? err) },

@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatPlantDateTime, plantDayRange } from "@/lib/plant-time";
+import { LearnedCauses } from "@/components/LearnedCauses";
 
 type PendingRow = {
   id: string;
@@ -59,6 +60,7 @@ export default function PendingPage() {
   const plantZone = useRef<string | null>(null);
   const lastLoad = useRef(0);
   const [err, setErr] = useState<string | null>(null);
+  const [learned, setLearned] = useState<number | null>(null);
 
   async function load() {
     const seq = ++lastLoad.current;
@@ -115,8 +117,15 @@ export default function PendingPage() {
 
   useEffect(() => {
     // Enlace desde el detalle de una línea: /pending?line=L1
-    const line = new URLSearchParams(window.location.search).get("line");
+    const params = new URLSearchParams(window.location.search);
+    const line = params.get("line");
     if (line) setLineFilter(line.toUpperCase());
+    // Al volver de clasificar un paro cuya causa LIWA ha aprendido: /pending?aprendido=3
+    const others = params.get("aprendido");
+    if (others !== null) {
+      setLearned(Number(others) || 0);
+      window.history.replaceState(null, "", "/pending");
+    }
   }, []);
 
   useEffect(() => {
@@ -215,6 +224,12 @@ export default function PendingPage() {
           </label>
         </div>
 
+        {learned !== null && (
+          <div role="status" className="mt-4 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200">
+            Causa aprendida.
+            {learned > 0 && ` También la he puesto en ${learned === 1 ? "otro paro pendiente" : `otros ${learned} paros pendientes`} con el mismo texto.`}
+          </div>
+        )}
         {err && (
           <div role="alert" className="mt-4 rounded-xl border border-rose-400/30 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">
             {err}
@@ -319,6 +334,8 @@ export default function PendingPage() {
             ))}
           </div>
         </div>
+
+        <LearnedCauses />
       </section>
     </main>
   );

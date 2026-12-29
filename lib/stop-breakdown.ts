@@ -1,5 +1,6 @@
 import { productionSpans } from "./planned-stops.ts";
 import type { Span } from "./planned-stops.ts";
+import { machineSaid as said, plainText as plain } from "./machine-cause.ts";
 
 export const UNCLASSIFIED = "Sin clasificar";
 export const NO_CAUSE = "Sin causa indicada";
@@ -46,18 +47,12 @@ function toGroup(buckets: Map<string, Bucket>): StopGroup {
   };
 }
 
-const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-
 /**
  * De qué fue cada microparo, según lo que mandó la máquina. "Sin producto: espera a
  * llenadora" va con "Sin producto" si esa causa también llega sola. Lo que no dice
  * una causa (nada, o la marca de quien envía el dato) queda como "Sin causa indicada".
  */
 export function microstopCauses(notes: (string | null | undefined)[]): (note: string | null | undefined) => string {
-  const said = (n: string | null | undefined) => {
-    const text = (n ?? "").replace(/\s+/g, " ").trim();
-    return !text || /^paro( sin causa)?$|gateway|^liwa_/.test(plain(text)) ? null : text;
-  };
   const names = new Map<string, string>();
   for (const n of notes) {
     const text = said(n);
