@@ -43,15 +43,6 @@ export function totals(rows: KpiRow[]): Totals | null {
   return { availability, performance, quality, oee: availability * performance * quality };
 }
 
-/** Frase que resume dónde se pierde más. */
-export function headline(t: Totals | null) {
-  if (!t) return "Sin datos en este periodo.";
-  const [name, value] = (
-    [["La disponibilidad", t.availability], ["El rendimiento", t.performance], ["La calidad", t.quality]] as const
-  ).reduce((low, x) => (x[1] < low[1] ? x : low));
-  return value >= 0.95 ? "Los tres indicadores están en óptimo." : `${name} es lo que más resta.`;
-}
-
 /** Puntos de OEE ganados o perdidos entre el primer y el último periodo. Con menos de dos no hay tendencia. */
 export function trend(values: number[]) {
   if (values.length < 2) return null;
