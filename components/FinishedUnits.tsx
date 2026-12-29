@@ -7,9 +7,9 @@ export type FinishedRow = {
   units_finished_shift?: number | null;
 };
 
-const nf = new Intl.NumberFormat("es-ES", { useGrouping: "always" } as Intl.NumberFormatOptions);
+export const nf = new Intl.NumberFormat("es-ES", { useGrouping: "always" } as Intl.NumberFormatOptions);
 
-const total = (rows: FinishedRow[], field: "units_finished" | "units_finished_shift") => {
+export const total = (rows: FinishedRow[], field: "units_finished" | "units_finished_shift") => {
   const known = rows.filter((r) => r[field] != null);
   return known.length ? known.reduce((sum, r) => sum + Number(r[field]), 0) : null;
 };

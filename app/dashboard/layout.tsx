@@ -52,6 +52,9 @@ export default function DashboardLayout({
     );
   }
 
+  // El Dashboard lleva su propio menú y ocupa toda la pantalla
+  if (pathname === "/dashboard") return <>{children}</>;
+
   return (
     <div className="min-h-screen bg-[#050b18] text-slate-100">
       <header className="sticky top-0 z-20 border-b border-cyan-300/10 bg-[#050b18]/85 backdrop-blur-xl">
