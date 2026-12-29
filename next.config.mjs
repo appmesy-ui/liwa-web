@@ -16,6 +16,9 @@ const nextConfig = {
         destination: "/dashboard/line/:line",
         permanent: false,
       },
+      { source: "/events/pending", destination: "/pending", permanent: false },
+      { source: "/events/:id", destination: "/pending/:id", permanent: false },
+      { source: "/settings/admin-users", destination: "/settings?tab=users", permanent: false },
       // Los informes son ahora una sola pantalla
       { source: "/dashboard/reporting/turno-paros", destination: "/dashboard/reporting?informe=paros", permanent: false },
       { source: "/dashboard/reporting/:old", destination: "/dashboard/reporting", permanent: false },

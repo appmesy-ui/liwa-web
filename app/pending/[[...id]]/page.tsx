@@ -119,7 +119,7 @@ export default function PendingPage() {
           <h1>Pendientes</h1>
           {!(loading && !stops.length) && !error && <span className={s.soft}>{shown.length} {shown.length === 1 ? "paro" : "paros"}</span>}
         </div>
-        <div className={p.tools}>
+        <div className={p.tools} data-tools>
           <label className={p.search}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" /><path d="m11 11 3.5 3.5" /></svg>
             <input type="search" aria-label="Buscar por máquina, línea o texto" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />

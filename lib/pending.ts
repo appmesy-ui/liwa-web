@@ -35,7 +35,7 @@ export type CauseType = { name: string; planned: boolean; groups: CauseGroup[] }
 
 const key = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 /** "NO PLANIFICADO" se lee mejor como "No planificado". */
-const readable = (s: string) => (s === s.toUpperCase() && s.length > 4 ? s[0] + s.slice(1).toLowerCase() : s);
+export const readable = (s: string) => (s === s.toUpperCase() && s.length > 4 ? s[0] + s.slice(1).toLowerCase() : s);
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "es");
 const asCause = (n: CauseTree, name = n.name): Cause =>
   ({ id: n.id, name, planned: n.is_planned === true, detail: n.requires_detail === true, final: !n.children.length });

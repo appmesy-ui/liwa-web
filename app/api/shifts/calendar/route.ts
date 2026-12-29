@@ -46,6 +46,7 @@ type TemplateRow = {
 
 type LineRow = {
   shift_instance_id: string;
+  line_id: string;
 };
 
 export async function GET(req: NextRequest) {
@@ -128,21 +129,20 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 3) Nº de líneas por instancia
+    // 3) Líneas de cada instancia
     const instanceIds = instances.map((r) => r.id);
 
     const { data: lineRows, error: e3 } = await sb
       .schema("liwa")
       .from("shift_instance_lines")
-      .select("shift_instance_id")
+      .select("shift_instance_id, line_id")
       .in("shift_instance_id", instanceIds);
 
     if (e3) throw e3;
 
-    const lineCount = new Map<string, number>();
+    const linesOf = new Map<string, string[]>();
     for (const row of (lineRows ?? []) as LineRow[]) {
-      const id = row.shift_instance_id;
-      lineCount.set(id, (lineCount.get(id) ?? 0) + 1);
+      linesOf.set(row.shift_instance_id, [...(linesOf.get(row.shift_instance_id) ?? []), row.line_id]);
     }
 
     // 4) Agrupar por día en el formato que espera el FE
@@ -155,7 +155,7 @@ export async function GET(req: NextRequest) {
       ends_at: string;
       timezone: string | null;
       time_basis: string;
-      line_count: number;
+      line_ids: string[];
     };
 
     const byDate = new Map<string, CalendarInstance[]>();
@@ -174,7 +174,7 @@ export async function GET(req: NextRequest) {
         ends_at: inst.ends_at,
         timezone: inst.schedule_timezone ?? plant.timezone,
         time_basis: inst.time_basis,
-        line_count: lineCount.get(inst.id) ?? 0,
+        line_ids: linesOf.get(inst.id) ?? [],
       };
 
       const list = byDate.get(date);

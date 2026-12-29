@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { clock, day } from "@/app/dashboard/_detail/format";
 import { CauseTree, PendingStop, causeTypes, joinNote, splitNote, stopLength } from "@/lib/pending";
+import d from "@/app/dashboard/dashboard.module.css";
 import p from "./pending.module.css";
 
 type Event = {
@@ -120,7 +121,7 @@ export function ClassifyForm({ id, stop, onSaved }: { id: string; stop?: Pending
           {learn && (!cause || canRemember ? (
             <label className={p.remember}>
               <span>Recordar para los próximos paros con este texto{learn.others > 0 && (learn.others === 1 ? " y para el otro pendiente que lo tiene" : ` y para los otros ${learn.others} pendientes que lo tienen`)}</span>
-              <input type="checkbox" role="switch" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+              <input type="checkbox" role="switch" className={d.switch} checked={remember} onChange={(e) => setRemember(e.target.checked)} />
             </label>
           ) : (
             <p className={p.remember}>{!cause.final ? "Para poder recordarla, elige una causa concreta." : "Esta causa se guarda solo en este paro."}</p>
