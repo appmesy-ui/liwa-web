@@ -9,14 +9,8 @@ import TopNav from "@/components/TopNav";
 import OeeRing from "@/components/OeeRing";
 import { KpiRow, clamp01, level, lineCode, nf, pct, total, totals, trend } from "@/lib/dashboard";
 import { font } from "@/lib/font";
+import { RANGES, Range, periodOf } from "@/lib/ranges";
 import s from "./dashboard.module.css";
-
-const RANGES = {
-  "24h": { days: 1, label: "24 h", long: "Últimas 24 horas", units: "Turnos de las últimas 24 h" },
-  "7d": { days: 7, label: "7 días", long: "Últimos 7 días", units: "Turnos de 7 días" },
-  "30d": { days: 30, label: "30 días", long: "Últimos 30 días", units: "Turnos de 30 días" },
-} as const;
-type Range = keyof typeof RANGES;
 
 const METRICS = [
   ["availability", "Disponibilidad"],
@@ -111,10 +105,7 @@ export default function DashboardPage() {
 
   // El periodo va también en la dirección, para que la IA lo lea
   useEffect(() => {
-    const now = new Date();
-    const start = new Date(now);
-    start.setDate(now.getDate() - RANGES[range].days);
-    const next = { from: start.toISOString(), to: now.toISOString() };
+    const next = periodOf(range);
     setPeriod(next);
     router.replace(`/dashboard?${new URLSearchParams(next)}`, { scroll: false });
   }, [range, router]);

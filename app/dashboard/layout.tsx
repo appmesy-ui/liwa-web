@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { hasOwnMenu } from "@/lib/own-menu";
 
 export default function DashboardLayout({
   children,
@@ -52,8 +53,7 @@ export default function DashboardLayout({
     );
   }
 
-  // Dashboard y Live llevan su propio menú y ocupan toda la pantalla
-  if (pathname === "/dashboard" || pathname === "/dashboard/live") return <>{children}</>;
+  if (hasOwnMenu(pathname)) return <>{children}</>;
 
   return (
     <div className="min-h-screen bg-[#050b18] text-slate-100">

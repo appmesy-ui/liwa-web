@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import AiDiscoButton from "./AiDiscoButton";
+import { hasOwnMenu } from "@/lib/own-menu";
 
 /* Botón Cerrar sesión */
 function SignOutButton({ className = "" }: { className?: string }) {
@@ -74,8 +75,7 @@ export default function AppHeader({ orgName, userEmail, fromISO, toISO }: Props)
     pathname.startsWith("/signin") ||
     pathname.startsWith("/signup") ||
     pathname.startsWith("/tablet") ||
-    pathname === "/dashboard" || // llevan su propio menú
-    pathname === "/dashboard/live" ||
+    hasOwnMenu(pathname) ||
     pathname.startsWith("/invite")
   ) {
     return null;
