@@ -189,8 +189,9 @@ export default function ParetoChart({
   // Mostrar SOLO hasta cubrir 80% (si nadie llega, mostramos todos)
   const rows80 = useMemo(() => {
     if (!rowsAll.length) return [];
-    const sliced = rowsAll.filter((r) => r.pct_acc <= 80 + 1e-6);
-    return sliced.length ? sliced : rowsAll;
+    // Incluye el motivo que cruza el 80 %.
+    const last = rowsAll.findIndex((r) => r.pct_acc >= 80 - 1e-6);
+    return last < 0 ? rowsAll : rowsAll.slice(0, last + 1);
   }, [rowsAll]);
 
   const title = useMemo(() => {

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import AvailabilityParetoLauncher from "../../../components/AvailabilityParetoLauncher";
+import StopBreakdown from "../../../components/StopBreakdown";
 import { Activity, Clock3, Factory, TimerOff } from "lucide-react";
 
 /* ===== Helpers ===== */
@@ -255,6 +256,8 @@ export default function AvailabilityPage() {
         <Card title="Líneas consideradas" value={kpiLoading ? "…" : nf.format(ranking.length)} hint="Con datos en el rango" icon={<Factory className="h-5 w-5" />} accent="sky" />
         <Card title="Tiempo analizado" value={rangeText} hint="Según rango seleccionado" icon={<Clock3 className="h-5 w-5" />} accent="violet" />
       </section>
+
+      <StopBreakdown from={from} to={to} />
 
       {/* Resumen de Paros */}
       <section className="liwa-panel p-4 md:p-5 mb-6">
