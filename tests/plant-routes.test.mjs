@@ -5,7 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 import * as time from "../lib/plant-time.ts";
 import { summarizeMachineShiftRows } from "../lib/machine-shift-report.ts";
 import { loadOpenShifts } from "../lib/open-shifts.ts";
-import { finishedUnits, loadLineOutputs, outputByLine } from "../lib/line-output.ts";
+import { byLinePlace, finishedUnits, loadLineOutputs, outputByLine } from "../lib/line-output.ts";
 import { machineState } from "../lib/live-machines.ts";
 import { pickShift } from "../lib/shifts.ts";
 
@@ -30,8 +30,8 @@ function mockRoute(path, { data = {}, scope = async () => plant } = {}) {
   const client = { from, schema() { return client; } };
   const clean = stripTypeScriptTypes(readFileSync(path,"utf8"),{ mode:"strip" })
     .replace(/^import .*?;\s*$/gm,"").replace(/^export /gm,"");
-  const names = ["createClient","NextResponse","getReportPlant","getScopedPlant","ReportPlantError","summarizeMachineShiftRows","loadOpenShifts","finishedUnits","loadLineOutputs","outputByLine","machineState","pickShift",...Object.keys(time)];
-  const values = [() => client,{ json:(body,opts)=>({ body,status:opts?.status??200 }) },scope,scope,ReportPlantError,summarizeMachineShiftRows,loadOpenShifts,finishedUnits,loadLineOutputs,outputByLine,machineState,pickShift,...Object.values(time)];
+  const names = ["createClient","NextResponse","getReportPlant","getScopedPlant","ReportPlantError","summarizeMachineShiftRows","loadOpenShifts","byLinePlace","finishedUnits","loadLineOutputs","outputByLine","machineState","pickShift",...Object.keys(time)];
+  const values = [() => client,{ json:(body,opts)=>({ body,status:opts?.status??200 }) },scope,scope,ReportPlantError,summarizeMachineShiftRows,loadOpenShifts,byLinePlace,finishedUnits,loadLineOutputs,outputByLine,machineState,pickShift,...Object.values(time)];
   return { calls, GET: new Function(...names,clean+"\nreturn GET;")(...values) };
 }
 
@@ -100,12 +100,12 @@ test("Live suma todos los turnos activos y enseña las máquinas dadas de alta",
     shift_instances:[shift("a","2026-03-10T06:00:00Z","l1"),shift("b","2026-03-10T08:00:00Z","l2")],
     lines:[{id:"l1",code:"L1"},{id:"l2",code:"L2"}],
     v_oee_by_shift:[oee("a","l1","m1",7200),oee("b","l2","m2",5400)],
-    machines:[{id:"m1",code:"ENV",name:"ENV",line_id:"l1",production:last("a")},{id:"m2",code:"PAL",name:"PAL",line_id:"l2",production:last("b")},{id:"m3",code:"ETI",name:"ETI",line_id:"l2",production:[]}],
+    machines:[{id:"m1",code:"ENV",name:"ENV",line_id:"l1",production:last("a")},{id:"m2",code:"PAL",name:"PAL",line_id:"l2",is_line_output:true,production:last("b")},{id:"m3",code:"ETI",name:"ETI",line_id:"l2",production:[]}],
   }});
   const r=await GET({url:"https://example.invalid?now=2026-03-10T10%3A00%3A00Z"});
   assert.deepEqual(r.body.rows.map(x=>[x.line_code,x.availability]),[["L1",.5],["L2",.75]]);
   assert.deepEqual(r.body.shifts.map(x=>x.lines),[["L1"],["L2"]]);
-  assert.deepEqual(r.body.machines.map(x=>[x.code,x.state,x.speed_u_min]),[["ENV","run",2],["PAL","run",2],["ETI","stale",null]]);
+  assert.deepEqual(r.body.machines.map(x=>[x.code,x.state,x.speed_u_min]),[["ENV","run",2],["ETI","stale",null],["PAL","run",2]]);
 });
 
 test("Resumen separa minutos-máquina sin marcha de paros registrados", async () => {

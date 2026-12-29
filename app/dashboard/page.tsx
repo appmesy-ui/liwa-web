@@ -1,17 +1,15 @@
 // app/dashboard/page.tsx
 "use client";
 
-import { Hanken_Grotesk } from "next/font/google";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import TopNav from "@/components/TopNav";
-import { nf, total } from "@/components/FinishedUnits";
-import { KpiRow, clamp01, level, lineCode, pct, totals, trend } from "@/lib/dashboard";
+import OeeRing from "@/components/OeeRing";
+import { KpiRow, clamp01, level, lineCode, nf, pct, total, totals, trend } from "@/lib/dashboard";
+import { font } from "@/lib/font";
 import s from "./dashboard.module.css";
-
-const font = Hanken_Grotesk({ subsets: ["latin"], display: "swap" });
 
 const RANGES = {
   "24h": { days: 1, label: "24 h", long: "Últimas 24 horas", units: "Turnos de las últimas 24 h" },
@@ -27,22 +25,6 @@ const METRICS = [
 ] as const;
 
 const dateTime = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
-function Ring({ value, label, title }: { value: number | null; label: string; title?: string }) {
-  return (
-    <div className={s.ring} style={{ "--v": value ?? 0 } as CSSProperties} data-empty={!value} role="img" aria-label={value == null ? "OEE sin datos" : `OEE ${pct(value)} %`}>
-      <i className={s.track} />
-      <i className={s.start} />
-      <i className={s.arc} />
-      <i className={s.tip} />
-      <div className={s.center}>
-        <span>OEE</span>
-        <b>{value == null ? "—" : <>{pct(value)}<em>%</em></>}</b>
-        <small title={title}>{label}</small>
-      </div>
-    </div>
-  );
-}
 
 function Sparkline({ values }: { values: number[] }) {
   if (values.length < 2) return null;
@@ -232,7 +214,7 @@ export default function DashboardPage() {
 
         <div className={s.content} data-loading={loading} aria-busy={loading}>
           <section className={s.hero}>
-            <Ring
+            <OeeRing
               value={sum?.oee ?? null}
               label={RANGES[range].long}
               title={period ? `${dateTime.format(new Date(period.from))} a ${dateTime.format(new Date(period.to))}` : undefined}

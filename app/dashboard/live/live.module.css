@@ -1,0 +1,99 @@
+/* Lo propio de Live. El fondo, el anillo, los indicadores y las tarjetas vienen del Dashboard.
+   Las clases repetidas (.done.done) mandan sobre las del Dashboard en cualquier orden de carga. */
+.screen { overflow-x: clip; }
+.pulse { align-self: center; width: 11px; height: 11px; margin-right: -2px; border-radius: 50%; background: #3fe0ee; box-shadow: 0 0 0 5px #3fe0ee26, 0 0 16px #3fe0ee99; animation: pulse 2.4s ease-in-out infinite; }
+.pulse[data-off="true"] { background: #6b7484; box-shadow: none; animation: none; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 7px #3fe0ee12, 0 0 16px #3fe0ee99; } }
+.fresh { font-size: 15px; color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.shifts { display: grid; gap: 16px; margin: 26px 0 30px; }
+.shift { display: flex; align-items: center; gap: 18px; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.shiftName { flex: 0 0 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shiftName em { margin-left: 10px; font-style: normal; font-weight: 400; color: var(--soft); }
+.run { flex: 1; height: 6px; border-radius: 9px; background: #ffffff17; }
+.run i { position: relative; display: block; height: 100%; border-radius: 9px; background: #dfe5ee; transition: width 1s; }
+.run i::after { content: ""; position: absolute; right: -7px; top: -4px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 5px #ffffff1f; }
+.elapsed { margin-left: 14px; font-weight: 400; color: var(--soft); white-space: nowrap; }
+.elapsed b { font-weight: 600; color: var(--text); }
+
+.notice { margin: -8px 0 20px; padding: 13px 20px; border-radius: 18px; background: #ffb3401f; box-shadow: inset 0 0 0 1px #ffb34040; font-size: 16px; color: #ffd89b; }
+.notice b { font-weight: 600; color: #ffc56b; }
+.notice[data-error] { background: #ff7a851f; box-shadow: inset 0 0 0 1px #ff7a8540; color: #ffc2c8; }
+.notice[data-error] b { color: #ff9da6; }
+
+/* Tantas columnas como máquinas tenga la línea, de tres a seis, y menos si no caben */
+.machines { --gap: 14px; display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(max(200px, (100% - (var(--n) - 1) * var(--gap)) / var(--n)), 1fr)); }
+.line + .line { margin-top: 28px; }
+.line h2 { margin-bottom: 12px; font-size: 18px; font-weight: 600; color: var(--soft); }
+.machine { --c: #a0a9b8; min-width: 0; display: flex; flex-direction: column; padding: 22px 22px 20px; border-radius: 26px; background: radial-gradient(120% 80% at 0 0, color-mix(in srgb, var(--c) 17%, transparent), transparent 75%), linear-gradient(165deg, #ffffff1a, #ffffff0b 60%); box-shadow: inset 0 1px 0 #ffffff2b, inset 0 0 0 1px #ffffff0d, 0 24px 48px -28px #000b; }
+.machine[data-state="run"] { --c: #4fdc8b; }
+.machine[data-state="stop"] { --c: #ff7a85; }
+.machine[data-state="stale"] { --c: #ffb340; }
+.state { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 600; color: var(--c); white-space: nowrap; }
+.state i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 12px var(--c); }
+.state small { margin-left: auto; font-size: 14px; font-weight: 450; color: var(--soft); }
+.machine h3 { margin-top: 14px; font-size: 20px; line-height: 1.25; font-weight: 600; letter-spacing: -.012em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.machine p { font-size: 14px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.speed { margin: 14px 0 12px; font-size: 46px; line-height: 1; font-weight: 600; letter-spacing: -.04em; }
+.speed em { margin-left: .2em; font-size: 16px; font-style: normal; font-weight: 450; letter-spacing: 0; color: var(--soft); }
+.machine dl { display: flex; gap: 22px; padding-top: 12px; border-top: 1px solid #ffffff17; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.machine dt { font-size: 13.5px; font-weight: 400; color: var(--soft); }
+.machine dd { line-height: 1.25; }
+
+.overview { display: grid; grid-template-columns: 300px 1fr 320px; gap: 60px; margin: 44px 0 40px; }
+.figures { --size: 300px; display: flex; flex-direction: column; justify-content: space-between; padding: 10px 0; }
+.done.done { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
+.done.done strong { margin: 8px 0 6px; font-size: 62px; color: var(--text); }
+
+.table.table td { font-size: 18px; }
+.table.table th:first-child { width: 6%; }
+.table.table th:nth-child(n + 8) { width: 14.5%; }
+
+@media (max-width: 1100px) {
+  .overview { grid-template-columns: 240px 1fr; gap: 28px 44px; }
+  .done { grid-column: 1 / -1; }
+  .table.table { overflow-x: auto; }
+  .table.table table { min-width: 940px; }
+}
+/* Pantallas bajas: portátiles pequeños y la pantalla de la nave */
+@media (min-width: 821px) and (max-height: 800px) {
+  .shifts { margin: 12px 0 16px; }
+  .shift { font-size: 16px; }
+  .machine { padding: 15px 18px 13px; border-radius: 22px; }
+  .machine h3 { margin-top: 7px; font-size: 18px; }
+  .machine p, .machine dt { font-size: 13px; }
+  .speed { margin: 8px 0; font-size: 36px; }
+  .machine dl { padding-top: 8px; font-size: 16px; }
+  .overview { margin: 20px 0 26px; }
+  .figures { --size: 236px; padding: 0; }
+  .done.done strong { margin: 4px 0; font-size: 48px; }
+}
+@media (min-width: 1101px) and (max-height: 800px) { .overview { grid-template-columns: 200px 1fr 270px; gap: 46px; } }
+@media (max-width: 820px) {
+  .fresh { white-space: normal; font-size: 14px; }
+  .shifts { margin: 20px 0 24px; }
+  .shift { flex-wrap: wrap; gap: 12px; font-size: 15px; }
+  .shiftName, .elapsed { flex: 0 0 100%; margin: 0; }
+  .machines { --gap: 10px; grid-template-columns: 1fr; }
+  .machine { display: grid; grid-template-columns: 1fr auto; column-gap: 14px; padding: 17px 18px; border-radius: 22px; }
+  .machine h3 { order: -2; margin: 0; font-size: 19px; }
+  .state { order: -1; justify-self: end; font-size: 15px; }
+  .state small { display: none; }
+  .machine p { align-self: end; }
+  .speed { margin: 8px 0 0; font-size: 32px; text-align: right; }
+  .speed em { font-size: 14px; }
+  .machine dl { grid-column: 1 / -1; margin-top: 12px; }
+  .overview { display: block; margin: 38px 0 12px; }
+  .figures { display: block; padding: 0; }
+  .done.done { margin-top: 30px; }
+  .done.done strong { font-size: 50px; }
+  .table.table table { min-width: 0; }
+  .table.table thead { display: none; }
+  .table.table tr { grid-template-columns: 1fr 1fr; gap: 14px 20px; }
+  .table.table tr + tr { margin-top: 18px; padding-top: 18px; border-top: 1px solid #ffffff1a; }
+  .table.table td { padding: 0; border: 0; font-size: 19px; text-align: left; }
+  .table.table td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .table.table td:last-child { grid-column: auto; }
+  .table.table td[data-label]::before { content: attr(data-label); display: block; font-size: 14px; font-weight: 400; color: var(--soft); }
+}
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }

@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import { formatPlantClock, formatPlantDateTime, formatCalendarDate, plantCalendarDate, requirePlantTimezone } from "@/lib/plant-time";
+import { byLinePlace } from "@/lib/line-output";
 import ShiftStops from "./ShiftStops";
 import TabletCauses from "./TabletCauses";
 
@@ -38,9 +39,12 @@ type Machine = {
   ideal_cycle_s: number | null;
   is_active: boolean | null;
   is_line_output: boolean;
+  line_position: number | null;
   created_at?: string | null;
   line_name?: string | null;
 };
+
+const place = (m: Machine) => ({ code: m.code, line_position: m.line_position, is_output: m.is_line_output });
 
 /* === Turnos / calendario === */
 type ShiftTemplate = {
@@ -673,6 +677,8 @@ function MachinesTab({
   const [editOutput, setEditOutput] = useState(false);
   const [editActive, setEditActive] = useState(true);
   const [tabletMachine, setTabletMachine] = useState<Machine | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [moveErr, setMoveErr] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -727,9 +733,9 @@ function MachinesTab({
     };
   }, [orgId, sb]);
 
-  async function loadMachines() {
+  async function loadMachines(quiet = false) {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setErr(null);
       const [{ data: machines, error: e1 }, { data: lrows, error: e2 }] =
         await Promise.all([
@@ -737,7 +743,7 @@ function MachinesTab({
             .schema("liwa")
             .from("machines")
             .select(
-              "id, org_id, line_id, code, name, ideal_cycle_s, is_active, is_line_output, created_at"
+              "id, org_id, line_id, code, name, ideal_cycle_s, is_active, is_line_output, line_position, created_at"
             )
             .order("name"),
           sb.schema("liwa").from("lines").select("id, name"),
@@ -746,10 +752,16 @@ function MachinesTab({
       if (e2) throw e2;
       const map = new Map((lrows ?? []).map((l: any) => [l.id, l.name]));
       setRows(
-        (machines ?? []).map((m: any) => ({
-          ...m,
-          line_name: m.line_id ? map.get(m.line_id) ?? null : null,
-        }))
+        (machines ?? [])
+          .map((m: any) => ({
+            ...m,
+            line_name: m.line_id ? map.get(m.line_id) ?? null : null,
+          }))
+          .sort((a: Machine, b: Machine) =>
+            Number(!a.line_id) - Number(!b.line_id) ||
+            (a.line_name ?? "").localeCompare(b.line_name ?? "") ||
+            (a.line_id ?? "").localeCompare(b.line_id ?? "") ||
+            byLinePlace(place(a), place(b)))
       );
     } catch (e: any) {
       setErr(e?.message ?? "Error al cargar máquinas");
@@ -870,6 +882,8 @@ function MachinesTab({
           ideal_cycle_s: cycle,
           is_active: editActive,
           is_line_output: editOutput,
+          // En otra línea empieza sin puesto
+          ...(editLineId !== editMachine.line_id && { line_position: null }),
         })
         .eq("id", editMachine.id);
       if (error) throw error;
@@ -881,6 +895,41 @@ function MachinesTab({
     } finally {
       setEditSaving(false);
     }
+  }
+
+  /** Vecina con la que se cambiaría. La última máquina de la línea no se mueve de su sitio. */
+  function neighbour(m: Machine, step: -1 | 1) {
+    if (!m.line_id || m.is_line_output) return null;
+    const other = rows[rows.indexOf(m) + step];
+    return other?.line_id === m.line_id && !other.is_line_output ? other : null;
+  }
+
+  async function move(m: Machine, step: -1 | 1) {
+    const other = neighbour(m, step);
+    if (!other || moving) return;
+    const line = rows.filter((r) => r.line_id === m.line_id);
+    const i = line.indexOf(m);
+    line[i] = other;
+    line[i + step] = m;
+    setMoving(true);
+    setMoveErr(null);
+    try {
+      const saved = await Promise.all(
+        line
+          .map((r, k) => ({ r, position: k + 1 }))
+          .filter(({ r, position }) => r.line_position !== position)
+          .map(({ r, position }) =>
+            sb.schema("liwa").from("machines").update({ line_position: position }).eq("id", r.id).select("id"))
+      );
+      for (const { data, error } of saved) {
+        if (error) throw error;
+        if (!data?.length) throw new Error("Tu usuario no puede cambiar el orden de las máquinas.");
+      }
+    } catch (e: any) {
+      setMoveErr(friendlyPgError(e));
+    }
+    await loadMachines(true);
+    setMoving(false);
   }
 
   async function toggleActive(m: Machine) {
@@ -1095,9 +1144,12 @@ function MachinesTab({
       ) : filtered.length === 0 ? (
         <EmptyState hint="No hay máquinas. Crea una para comenzar." />
       ) : (
+        <>
+        {moveErr && <div role="alert" className="text-sm text-red-400">{moveErr}</div>}
         <table className="w-full text-sm">
           <thead className="text-left text-slate-400">
             <tr className="[&>th]:py-2 [&>th]:px-2">
+              <th>Orden</th>
               <th>Código</th>
               <th>Nombre</th>
               <th>Línea</th>
@@ -1110,6 +1162,21 @@ function MachinesTab({
           <tbody className="divide-y divide-slate-800">
             {filtered.map((r) => (
               <tr key={r.id} className="[&>td]:py-2 [&>td]:px-2">
+                <td className="whitespace-nowrap">
+                  {([[-1, "↑", "Subir"], [1, "↓", "Bajar"]] as const).map(([step, icon, label]) => (
+                    <button
+                      key={step}
+                      type="button"
+                      aria-label={`${label} ${r.name}`}
+                      title={label}
+                      disabled={moving || !neighbour(r, step)}
+                      onClick={() => move(r, step)}
+                      className="h-8 w-8 rounded-md text-base text-slate-300 hover:bg-slate-800 disabled:opacity-20 disabled:hover:bg-transparent"
+                    >
+                      {icon}
+                    </button>
+                  ))}
+                </td>
                 <td className="font-mono">{r.code}</td>
                 <td>{r.name}</td>
                 <td>
@@ -1144,6 +1211,7 @@ function MachinesTab({
             ))}
           </tbody>
         </table>
+        </>
       )}
     </div>
   );

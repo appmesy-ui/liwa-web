@@ -74,7 +74,8 @@ export default function AppHeader({ orgName, userEmail, fromISO, toISO }: Props)
     pathname.startsWith("/signin") ||
     pathname.startsWith("/signup") ||
     pathname.startsWith("/tablet") ||
-    pathname === "/dashboard" || // lleva su propio menú
+    pathname === "/dashboard" || // llevan su propio menú
+    pathname === "/dashboard/live" ||
     pathname.startsWith("/invite")
   ) {
     return null;
