@@ -5,6 +5,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 import { requireOrg } from "@/lib/auth/org-access";
+import { stopsForAi } from "@/lib/ai-stops";
 
 // gpt-4o-mini deja de funcionar el 14-ene-2027; OpenAI recomienda gpt-6-luna.
 const MODEL = process.env.OPENAI_CHAT_MODEL || "gpt-6-luna";
@@ -37,7 +38,10 @@ ESTILO:
 - Estructura sugerida cuando hay datos: resumen rápido → principales pérdidas → hipótesis → acciones concretas (qué, quién, cuándo).
 - Usa métricas reales: OEE, A (Disponibilidad), P (Rendimiento), Q (Calidad), minutos, unidades.
 - Cada recomendación debe ser accionable: qué hacer, quién, en qué plazo.
-- Si hay paros clasificados, analiza el Pareto: qué causa el 80% del tiempo perdido.
+- Los paros no planificados descuentan del OEE; los planificados no. No sumes sus minutos ni mezcles sus porcentajes: di siempre sobre qué grupo es cada %.
+- Si preguntan qué causa quita más tiempo, da la causa concreta y su tipo, no solo el tipo.
+- Si hay paros no planificados clasificados, analiza el Pareto: qué causa el 80% de ese tiempo.
+- Si preguntan cuántos paros hay pendientes de clasificar, da el total y, aparte, los del rango.
 - Si hay paros pendientes de clasificar, mencionalo como riesgo para el análisis.
 `.trim();
 
@@ -63,15 +67,14 @@ const TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
-      name: "get_pareto",
-      description: "Obtiene el Pareto de paros clasificados agrupados por causa (N1 o N2). Úsalo para analizar qué paros causan más pérdida de tiempo.",
+      name: "get_stops",
+      description: "Minutos de paro por tipo y por causa, con los no planificados (descuentan del OEE) y los planificados (no descuentan) por separado. Úsalo para saber qué paros quitan más tiempo.",
       parameters: {
         type: "object",
         properties: {
           from: { type: "string", description: "Fecha inicio en ISO 8601" },
           to: { type: "string", description: "Fecha fin en ISO 8601" },
-          level: { type: "string", enum: ["l1", "l2"], description: "l1 = categoría principal, l2 = causa específica" },
-          top: { type: "number", description: "Número de causas a devolver (por defecto 10)" },
+          top: { type: "number", description: "Número de causas a devolver por grupo (por defecto 10)" },
         },
         required: ["from", "to"],
       },
@@ -81,7 +84,7 @@ const TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "get_pending_stops",
-      description: "Obtiene los paros sin clasificar. Úsalo para saber cuántos paros faltan por analizar.",
+      description: "Obtiene cuántos paros hay sin clasificar: el total de siempre y los que empezaron en el rango. Úsalo para saber cuántos paros faltan por analizar.",
       parameters: {
         type: "object",
         properties: {
@@ -120,8 +123,8 @@ async function executeTool(
   try {
     const params = new URLSearchParams({ org_id: ctx.orgId });
     // Las rutas internas exigen sesión: reenviamos la cookie del usuario.
-    const getJson = async (path: string) => {
-      const r = await fetch(`${ctx.baseUrl}${path}?${params}`, {
+    const getJson = async (path: string, query = params) => {
+      const r = await fetch(`${ctx.baseUrl}${path}?${query}`, {
         cache: "no-store",
         headers: { cookie: ctx.cookie },
       });
@@ -147,32 +150,24 @@ async function executeTool(
       }));
     }
 
-    else if (name === "get_pareto") {
-      params.set("level", args.level || "l2");
-      params.set("top", String(args.top || 10));
-      params.set("metric", "minutes");
-      const d = await getJson("/api/pareto-stops");
-      if (!d.categories?.length) return JSON.stringify({ error: "Sin paros clasificados para este rango" });
-      result = {
-        total_minutos_perdidos: d.meta?.total_minutes,
-        total_ocurrencias: d.meta?.total_count,
-        top_causas: d.categories.map((c: any) => ({
-          causa: c.label,
-          minutos: c.minutes,
-          ocurrencias: c.count,
-          pct: `${c.pct}%`,
-          acumulado: `${c.cumPct}%`,
-        })),
-      };
+    else if (name === "get_stops") {
+      const d = await getJson("/api/stop-breakdown");
+      if (!d.unplanned.count && !d.planned.count) return JSON.stringify({ error: "Sin paros en este rango" });
+      const top = Math.floor(Number(args.top));
+      result = stopsForAi(d, top > 0 ? Math.min(top, 50) : 10);
     }
 
     else if (name === "get_pending_stops") {
       params.set("state", "pending");
-      params.set("limit", "50");
-      const d = await getJson("/api/downtimes");
+      params.set("limit", "10");
+      const [inRange, all] = await Promise.all([
+        getJson("/api/downtimes"),
+        getJson("/api/downtimes", new URLSearchParams({ org_id: ctx.orgId, state: "pending", limit: "10" })),
+      ]);
       result = {
-        total_pendientes: d.total_count ?? 0,
-        muestra: (d.rows || []).slice(0, 10).map((r: any) => ({
+        total_pendientes: all.total_count ?? 0,
+        pendientes_en_el_rango: inRange.total_count ?? 0,
+        muestra: (all.rows || []).map((r: any) => ({
           linea: r.line_code,
           maquina: r.machine_code,
           inicio: r.started_at,
