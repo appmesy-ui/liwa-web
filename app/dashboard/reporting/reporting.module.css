@@ -1,0 +1,78 @@
+/* Informes: turnos y paros. Las tarjetas y las páginas vienen de los detalles del Dashboard. */
+.place { align-items: center; }
+.place h1 { margin-right: 10px; }
+.place button { letter-spacing: 0; }
+.actions { font-size: 16.5px; white-space: nowrap; }
+.problem { margin-top: 24px; }
+.none { margin-top: 28px; font-size: 18px; color: var(--soft); }
+
+.cards, .totals { display: grid; gap: 18px; margin-top: 28px; }
+.cards { grid-template-columns: 1.25fr 1fr 1fr; }
+.totals { grid-template-columns: repeat(4, 1fr); }
+.cards > *, .totals > * { margin: 0 !important; }
+.cards h3 { font-size: 18px; }
+.big { font-size: 60px; line-height: 1.1; font-weight: 600; letter-spacing: -.045em; }
+.big em { margin-left: .14em; font-size: .42em; font-style: normal; font-weight: 500; letter-spacing: 0; color: var(--soft); }
+.big[data-pending="true"] { color: var(--amber); }
+.totals p { font-size: 16px; color: var(--soft); }
+.totals .big { font-size: 50px; }
+.hint { font-size: 15px; line-height: 1.35; color: var(--soft); }
+.pairs { margin-top: 8px; font-size: 16.5px; }
+.pairs div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #ffffff14; }
+.pairs div:last-child { padding-bottom: 0; }
+.pairs dt { color: var(--soft); }
+.pairs dd { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.oee { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 30px; align-items: center; }
+.oee .pairs { margin: 0; }
+.oee .pairs div:first-child { border: 0; }
+
+.table { margin-top: 18px; }
+.table table { width: 100%; margin-top: 10px; font-size: 17px; font-variant-numeric: tabular-nums; }
+.table th { padding: 9px 0; font-size: 14.5px; font-weight: 450; text-align: right; color: var(--soft); }
+.table td { padding: 13px 0 13px 14px; border-top: 1px solid #ffffff1a; font-weight: 500; text-align: right; white-space: nowrap; }
+.table :is(th, td):first-child { padding-left: 0; text-align: left; }
+.table td em { margin-left: 9px; font-style: normal; font-weight: 400; color: var(--soft); }
+.table td b { font-weight: 700; }
+.stops :is(th, td) { padding-left: 0; padding-right: 18px; text-align: left; }
+.stops :is(th, td):last-child { padding-right: 0; text-align: right; }
+.stops td:is(:nth-child(3), :nth-child(5)) { font-weight: 400; white-space: normal; color: #c5ccd8; }
+.pending { color: var(--amber); }
+.pending:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+@media (max-width: 1240px) {
+  .oee { grid-template-columns: 130px minmax(0, 1fr); gap: 20px; }
+  .big { font-size: 46px; }
+  .table table { font-size: 15.5px; }
+}
+@media (max-width: 1100px) and (min-width: 821px) {
+  .cards { grid-template-columns: 1fr 1fr; }
+  .oee { grid-column: 1 / -1; }
+  .table td[data-extra], .table:not(.stops) th:nth-child(8) { display: none; }
+}
+@media (min-width: 821px) and (max-height: 800px) {
+  .cards, .totals { margin-top: 14px; }
+  .oee { grid-template-columns: 150px minmax(0, 1fr); }
+  .big, .totals .big { font-size: 46px; }
+  .pairs div { padding: 5px 0; }
+}
+@media (max-width: 820px) {
+  .place { flex-wrap: nowrap; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 20px; }
+  .totals { grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
+  .totals .big { font-size: 38px; }
+  .oee > :first-child { width: 130px; margin: 0; }
+  .table table, .table tbody { display: block; }
+  .table thead { display: none; }
+  .table tr { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 8px; padding: 14px 0; border-top: 1px solid #ffffff1a; }
+  .table td { padding: 0; border: 0; font-size: 15.5px; text-align: left; }
+  .table td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .table td[data-extra] { display: none; }
+  .table td[data-label]::before { content: attr(data-label); display: block; font-size: 13px; font-weight: 400; color: var(--soft); }
+  .stops tr { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+  .stops td:nth-child(1) { grid-column: auto; order: 3; font-size: 15px; font-weight: 400; color: var(--soft); }
+  .stops td:nth-child(2) { order: 1; font-weight: 600; }
+  .stops td:nth-child(3), .stops td[data-empty="true"] { display: none; }
+  .stops td:nth-child(4) { order: 4; font-size: 15px; text-align: right; }
+  .stops td:nth-child(5) { order: 5; grid-column: 1 / -1; font-size: 15px; }
+  .stops td:nth-child(6) { order: 2; font-weight: 600; }
+}

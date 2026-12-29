@@ -9,6 +9,8 @@ import { createClient } from "@supabase/supabase-js";
 import { parseCalendarDate, plantDayRange } from "@/lib/plant-time";
 import { getReportPlant, ReportPlantError } from "@/lib/report-plant";
 
+const PAGE = 1000;
+
 /**
  * Cliente admin (solo para reporting)
  */
@@ -104,14 +106,25 @@ export async function GET(req: NextRequest) {
     }
 
     // Consulta a la vista EXISTENTE v_events_ui
-    const { data, error } = await supabase
+    const read = (offset: number) => supabase
       .from("v_events_ui")
       .select("*")
       .eq("org_id", plant.orgId)
       .eq("plant_id", plant.id)
       .gte("started_at", range.fromIso)
       .lt("started_at", range.toExclusiveIso)
-      .order("started_at", { ascending: true });
+      .order("started_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(offset, offset + PAGE - 1);
+    // Por tandas: una respuesta se corta a 1000 filas.
+    const raw: any[] = [];
+    let error: any = null;
+    for (let offset = 0; ; offset += PAGE) {
+      const page = await read(offset);
+      error = page.error;
+      raw.push(...(page.data ?? []));
+      if (error || (page.data ?? []).length < PAGE) break;
+    }
 
     if (error) {
       console.error("[turno-paros] Error Supabase:", error);
@@ -125,8 +138,6 @@ export async function GET(req: NextRequest) {
         { status: 500 }
       );
     }
-
-    const raw = (data ?? []) as any[];
 
     // Normalización → aquí añadimos TODOS los alias posibles
     const rows: ParoRow[] = raw.map((r) => {

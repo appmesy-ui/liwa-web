@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import TopNav from "@/components/TopNav";
 import OeeRing from "@/components/OeeRing";
-import Picker, { Option } from "@/components/Picker";
+import LinePicker from "@/components/LinePicker";
 import { KpiRow, clamp01, level, lineCode, nf, pct, total, totals, trend } from "@/lib/dashboard";
 import { font } from "@/lib/font";
 import { RANGES, Range, periodOf } from "@/lib/ranges";
@@ -44,26 +44,6 @@ function Trend({ values }: { values: number[] }) {
     <span className={points > 0 ? s.up : s.down}>
       {points > 0 ? "+" : "−"}{pct(Math.abs(points) / 100)} puntos
     </span>
-  );
-}
-
-/** Elegir líneas. Sin ninguna marcada se ven todas. */
-function LinePicker({ codes, selected, onChange }: { codes: string[]; selected: string[]; onChange: (next: string[]) => void }) {
-  if (!codes.length) return null;
-  if (codes.length === 1) return <span className={s.soft}>Línea {codes[0]}</span>;
-
-  const label = !selected.length ? "Todas las líneas" : selected.length > 3 ? `${selected.length} líneas` : selected.join(", ");
-  const toggle = (code: string) => {
-    const next = selected.includes(code) ? selected.filter((c) => c !== code) : [...selected, code].sort();
-    onChange(next.length === codes.length ? [] : next);
-  };
-  return (
-    <Picker label={label} name="Líneas">
-      {() => <>
-        <Option on={!selected.length} onClick={() => onChange([])}>Todas las líneas</Option>
-        {codes.map((code) => <Option key={code} on={selected.includes(code)} onClick={() => toggle(code)}>{code}</Option>)}
-      </>}
-    </Picker>
   );
 }
 

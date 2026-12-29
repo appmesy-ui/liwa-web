@@ -15,9 +15,6 @@
 .reload:hover svg { stroke: var(--text); }
 .reload[data-busy="true"] svg { animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
-.dates { display: grid; gap: 10px; padding: 8px; color-scheme: dark; }
-.dates label { display: flex; align-items: center; justify-content: space-between; gap: 20px; font-size: 16px; font-weight: 400; color: var(--soft); }
-.dates input { width: 170px; padding: 8px 12px; border: 0; border-radius: 12px; font-size: 16px; color: var(--text); background: #ffffff14; }
 
 .layout { --tall: calc(100dvh - 192px); display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 30px; }
 .layout[hidden] { display: none; }

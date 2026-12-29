@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { toCsv } from "../lib/csv.ts";
+import { daysLabel } from "../lib/days.ts";
 import { causeTypes, joinNote, nextStop, pendingCsv, splitNote, stopLength } from "../lib/pending.ts";
 
 const n = (id, name, children = [], is_planned = false, requires_detail = false) => ({ id, name, children, is_planned, requires_detail });
@@ -38,6 +40,11 @@ test("duración, siguiente paro y CSV", () => {
   const list = [{ id: "1" }, { id: "2" }, { id: "3" }];
   assert.deepEqual(["1", "3", "9"].map((id) => nextStop(list, id)), ["2", "2", "1"]);
   assert.equal(nextStop([{ id: "1" }], "1"), null);
-  const csv = pendingCsv([{ id: "1", line_code: "L1", machine_code: "LLE", said: 'Dice "a", b', startup_gap: false, plant_timezone: null, started_at: "s", ended_at: null, duration_s: 332 }]);
-  assert.equal(csv.split("\n")[1], '1,L1,LLE,"Dice ""a"", b",false,,s,,6');
+  const csv = toCsv(pendingCsv([{ id: "1", line_code: "L1", machine_code: "LLE", said: 'Dice "a", b', startup_gap: false, plant_timezone: null, started_at: "s", ended_at: null, duration_s: 332 }]));
+  assert.equal(csv.split("\n")[1], '1;L1;LLE;"Dice ""a"", b";false;;s;;6');
+});
+test("fechas en pocas palabras", () => {
+  const label = (from, to) => daysLabel({ from, to });
+  assert.deepEqual([label("", ""), label("2026-12-22", "2026-12-29"), label("2026-11-28", "2026-12-03"), label("2026-12-29", "2026-12-29"), label("2026-12-29", ""), label("", "2026-12-29")],
+    ["Todas las fechas", "22 a 29 dic", "28 nov a 3 dic", "29 dic", "Desde el 29 dic", "Hasta el 29 dic"]);
 });

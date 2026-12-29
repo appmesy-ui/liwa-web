@@ -29,6 +29,12 @@ a.link:hover, a:hover > div > .link { text-decoration: underline; text-underline
 .menu button { display: flex; justify-content: space-between; width: 100%; padding: 11px 14px; border-radius: 14px; font-size: 17px; letter-spacing: 0; text-align: left; }
 .menu button:hover { background: #ffffff14; }
 .menu [aria-checked="true"]::after { content: "✓"; color: var(--blue); }
+.dates { display: grid; gap: 10px; padding: 8px; color-scheme: dark; }
+.dates label { display: flex; align-items: center; justify-content: space-between; gap: 20px; font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--soft); }
+.dates input { width: 170px; padding: 8px 12px; border: 0; border-radius: 12px; font-size: 16px; color: var(--text); background: #ffffff14; }
+.dates button { padding: 8px 10px; margin-left: -10px; font-size: 16px; }
+.solid { padding: 8px 20px; border-radius: 99px; font-size: 16px; font-weight: 600; white-space: nowrap; color: #06121f; background: linear-gradient(#fff, #dfe6ef); transition: opacity .2s; }
+.solid:disabled { opacity: .35; }
 
 .content { transition: opacity .25s; }
 .content[data-loading="true"] { opacity: .45; }

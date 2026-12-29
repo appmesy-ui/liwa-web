@@ -16,6 +16,9 @@ const nextConfig = {
         destination: "/dashboard/line/:line",
         permanent: false,
       },
+      // Los informes son ahora una sola pantalla
+      { source: "/dashboard/reporting/turno-paros", destination: "/dashboard/reporting?informe=paros", permanent: false },
+      { source: "/dashboard/reporting/:old", destination: "/dashboard/reporting", permanent: false },
     ];
   },
 };

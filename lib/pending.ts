@@ -72,12 +72,8 @@ export function nextStop(stops: { id: string }[], id: string): string | null {
   return (at < 0 ? stops[0] : stops[at + 1] ?? stops[at - 1])?.id ?? null;
 }
 
-const cell = (v: unknown) => (/[",\n\r]/.test(String(v ?? "")) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ""));
-
-export function pendingCsv(stops: PendingStop[]): string {
-  const head = ["id", "line_code", "machine_code", "machine_text", "startup_gap", "plant_timezone", "started_at", "ended_at", "duration_min"];
-  return [head, ...stops.map((r) => [
-    r.id, r.line_code, r.machine_code, r.said, r.startup_gap, r.plant_timezone, r.started_at, r.ended_at,
-    r.duration_s == null ? "" : Math.round(r.duration_s / 60),
-  ])].map((row) => row.map(cell).join(",")).join("\n");
-}
+export const pendingCsv = (stops: PendingStop[]): unknown[][] => [
+  ["id", "line_code", "machine_code", "machine_text", "startup_gap", "plant_timezone", "started_at", "ended_at", "duration_min"],
+  ...stops.map((r) => [r.id, r.line_code, r.machine_code, r.said, r.startup_gap, r.plant_timezone, r.started_at, r.ended_at,
+    r.duration_s == null ? "" : Math.round(r.duration_s / 60)]),
+];
