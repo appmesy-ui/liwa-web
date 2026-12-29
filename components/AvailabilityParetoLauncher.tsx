@@ -41,6 +41,13 @@ export default function AvailabilityParetoLauncher({
   children,
 }: Props) {
   const [open, setOpen] = useState(false);
+  // Sin fechas elegidas, las últimas 24 h, como el resto de la pantalla.
+  const [last24h, setLast24h] = useState({ from: "", to: "" });
+  const openPareto = () => {
+    const now = Date.now();
+    setLast24h({ from: new Date(now - 24 * 3600 * 1000).toISOString(), to: new Date(now).toISOString() });
+    setOpen(true);
+  };
 
   // Cast por compat con ParetoChart
   const PC: any = ParetoChart;
@@ -54,7 +61,7 @@ export default function AvailabilityParetoLauncher({
         {/* Botón PARETO: pill + texto, esquina superior derecha */}
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={openPareto}
           aria-label="Ver Pareto 80/20"
           title="Ver Pareto 80/20"
           className="
@@ -99,8 +106,8 @@ export default function AvailabilityParetoLauncher({
         sizeClassName="sm:max-w-5xl"
       >
         <PC
-          from={from ?? "2025-08-30T00:00:00.000Z"}
-          to={to ?? "2025-09-29T00:00:00.000Z"}
+          from={from ?? last24h.from}
+          to={to ?? last24h.to}
           scope={scope ?? (line ? "line" : "total")}
           line={line}
           line_field={line_field}

@@ -6,8 +6,8 @@ import { ChevronRight } from "lucide-react";
 import type { StopBreakdown as Data, StopGroup, StopType } from "@/lib/stop-breakdown";
 
 const nf = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0, useGrouping: "always" } as Intl.NumberFormatOptions);
-const minutes = (n: number) => `${n > 0 && n < 1 ? "<1" : nf.format(n)} min`;
-const percent = (n: number) => `${n > 0 && n < 1 ? "<1" : nf.format(n)} %`;
+const minutes = (n: number) => `${n > 0 && n < 1 ? "<1" : nf.format(n)}\u00a0min`;
+const percent = (n: number) => `${n > 0 && n < 1 ? "<1" : nf.format(n)}\u00a0%`;
 const stops = (n: number) => `${nf.format(n)} ${n === 1 ? "paro" : "paros"}`;
 
 /** En qué se va el tiempo parado: por tipo y, dentro de cada tipo, por causa. */
