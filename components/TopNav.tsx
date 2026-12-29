@@ -13,7 +13,7 @@ const LINKS = [
   ["/settings", "Configuración"],
 ] as const;
 
-/** Menú único de LIWA. De momento lo usan Dashboard y Live. */
+/** Menú único de LIWA. Lo usan las pantallas de lib/own-menu. */
 export default function TopNav({ current, email }: { current: string; email?: string | null }) {
   const router = useRouter();
   const params = useSearchParams();
