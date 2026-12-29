@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { NO_CAUSE } from "@/lib/stop-breakdown";
 import type { StopBreakdown as Data, StopGroup, StopType } from "@/lib/stop-breakdown";
 
 const nf = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0, useGrouping: "always" } as Intl.NumberFormatOptions);
 const minutes = (n: number) => `${n > 0 && n < 1 ? "<1" : nf.format(n)}\u00a0min`;
 const percent = (n: number) => `${n > 0 && n < 1 ? "<1" : nf.format(n)}\u00a0%`;
+const SHOWN = 6;
 const stops = (n: number) => `${nf.format(n)} ${n === 1 ? "paro" : "paros"}`;
 
 /** En qué se va el tiempo parado: por tipo y, dentro de cada tipo, por causa. */
@@ -77,7 +79,7 @@ function Group({ title, hint, bar, group }: { title: string; hint: string; bar: 
       {top && (
         <p className="mt-4 text-sm text-slate-200">
           Lo que más pesa: <b>{top.name}</b> ({percent(top.pct)})
-          {cause && cause.name !== top.name && <>, sobre todo <b>{cause.name}</b></>}.
+          {cause && cause.name !== top.name && cause.name !== NO_CAUSE && <>, sobre todo <b>{cause.name}</b></>}.
         </p>
       )}
       <div className="mt-3 grid gap-1">
@@ -95,6 +97,9 @@ function Group({ title, hint, bar, group }: { title: string; hint: string; bar: 
 
 function TypeRow({ type, bar }: { type: StopType; bar: string }) {
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  // Si sobra una sola causa, se enseña en vez de esconderla.
+  const shown = all || type.causes.length <= SHOWN + 1 ? type.causes : type.causes.slice(0, SHOWN);
   const detail = !type.unclassified && !(type.causes.length === 1 && type.causes[0].name === type.name);
   const body = (
     <>
@@ -117,18 +122,25 @@ function TypeRow({ type, bar }: { type: StopType; bar: string }) {
       </button>
       {open && (
         <ul className="mb-2 ml-8 mr-2 grid gap-2 border-l border-white/10 pl-4 pt-1 text-sm">
-          {type.causes.map((c) => (
+          {shown.map((c) => (
             <li key={c.name}>
               <span className="flex items-baseline gap-2">
-                <span className="min-w-0 flex-1 text-slate-200">{c.name}</span>
+                <span className={`min-w-0 flex-1 ${c.name === NO_CAUSE ? "text-slate-400" : "text-slate-200"}`}>{c.name}</span>
                 <span className="text-xs tabular-nums text-slate-400">{minutes(c.minutes)} · {stops(c.count)}</span>
                 <span className="w-12 text-right tabular-nums text-slate-200">{percent(c.pct)}</span>
               </span>
               <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-800">
-                <span className={`block h-full rounded-full opacity-60 ${bar}`} style={{ width: `${c.pct}%` }} />
+                <span className={`block h-full rounded-full opacity-60 ${c.name === NO_CAUSE ? "bg-slate-500" : bar}`} style={{ width: `${c.pct}%` }} />
               </span>
             </li>
           ))}
+          {shown.length < type.causes.length && (
+            <li>
+              <button type="button" onClick={() => setAll(true)} className="text-xs text-cyan-200 underline underline-offset-2">
+                Ver {type.causes.length - shown.length} causas más
+              </button>
+            </li>
+          )}
           <li className="text-xs text-slate-500">% sobre el tiempo de {type.name}</li>
         </ul>
       )}

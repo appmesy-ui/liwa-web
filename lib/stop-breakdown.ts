@@ -2,6 +2,7 @@ import { productionSpans } from "./planned-stops.ts";
 import type { Span } from "./planned-stops.ts";
 
 export const UNCLASSIFIED = "Sin clasificar";
+export const NO_CAUSE = "Sin causa indicada";
 export const FROM_CALENDAR = "Programado en el calendario";
 
 export type StopEvent = {
@@ -14,6 +15,8 @@ export type StopEvent = {
   level1: string | null;
   level2: string | null;
   level3: string | null;
+  taxonomy_node_id?: string | null;
+  notes?: string | null;
 };
 export type CalendarStop = { line_id: string; start_ts: string; end_ts: string; motivo: string };
 
@@ -43,13 +46,38 @@ function toGroup(buckets: Map<string, Bucket>): StopGroup {
   };
 }
 
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * De qué fue cada microparo, según lo que mandó la máquina. "Sin producto: espera a
+ * llenadora" va con "Sin producto" si esa causa también llega sola. Lo que no dice
+ * una causa (nada, o la marca de quien envía el dato) queda como "Sin causa indicada".
+ */
+export function microstopCauses(notes: (string | null | undefined)[]): (note: string | null | undefined) => string {
+  const said = (n: string | null | undefined) => {
+    const text = (n ?? "").replace(/\s+/g, " ").trim();
+    return !text || /^paro( sin causa)?$|gateway|^liwa_/.test(plain(text)) ? null : text;
+  };
+  const names = new Map<string, string>();
+  for (const n of notes) {
+    const text = said(n);
+    if (text && !names.has(plain(text))) names.set(plain(text), text);
+  }
+  return (n) => {
+    const text = said(n);
+    if (!text) return NO_CAUSE;
+    return names.get(plain(text.split(":")[0])) ?? names.get(plain(text)) ?? text;
+  };
+}
+
 /**
  * Minutos de máquina parada en [from, to), por tipo y causa. Lo que para la línea
  * entera (arranque tardío, paros del calendario) cuenta una vez por máquina, y un
  * paro del calendario que además avisó la máquina no se cuenta dos veces.
  */
 export function stopBreakdown(
-  events: StopEvent[], calendar: CalendarStop[], machinesByLine: Map<string, string[]>, range: Span, now = Date.now()
+  events: StopEvent[], calendar: CalendarStop[], machinesByLine: Map<string, string[]>, range: Span, now = Date.now(),
+  microstopIds: Set<string> = new Set()
 ): StopBreakdown {
   const groups = { unplanned: new Map<string, Bucket>(), planned: new Map<string, Bucket>() };
   const end = Math.min(range.end, now);
@@ -69,6 +97,9 @@ export function stopBreakdown(
     end: Math.min(end, to ? Date.parse(to) : now),
   });
 
+  const isMicrostop = (e: StopEvent) => !!e.taxonomy_node_id && microstopIds.has(e.taxonomy_node_id);
+  const microCause = microstopCauses(events.filter(isMicrostop).map((e) => e.notes));
+
   for (const e of events) {
     const span = clip(e.started_at, e.ended_at);
     if (span.end <= span.start) continue;
@@ -81,7 +112,7 @@ export function stopBreakdown(
     const machines = e.machine_id ? 1 : Math.max(1, lineMachines.length);
     const classified = e.status === "classified";
     const type = classified ? e.level2 ?? e.level1 ?? UNCLASSIFIED : UNCLASSIFIED;
-    add(e.is_planned === true, type, classified ? e.level3 ?? type : UNCLASSIFIED, (span.end - span.start) * machines);
+    add(e.is_planned === true, type, !classified ? UNCLASSIFIED : isMicrostop(e) ? microCause(e.notes) : e.level3 ?? type, (span.end - span.start) * machines);
   }
 
   for (const w of calendar) {

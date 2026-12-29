@@ -37,3 +37,15 @@ test("un paro del calendario que aún no ha llegado no cuenta", () => {
   const { planned } = stopBreakdown([], [{ line_id: "l1", start_ts: at(100), end_ts: at(130), motivo: "Descanso" }], machines, range, Date.parse(at(60)));
   assert.deepEqual(planned, { minutes: 0, count: 0, types: [] });
 });
+test("los microparos se reparten por la causa que mandó la máquina", () => {
+  const micro = (a, b, notes) => ev(a, b, { level2: "Microparos", level3: "Microparos", taxonomy_node_id: "m", notes });
+  const { unplanned } = stopBreakdown([
+    micro(0, 4, "Sin producto"), micro(10, 12, "Sin producto: espera a llenadora"), micro(20, 23, "Atasco"), micro(30, 31, "ATASCO "),
+    micro(40, 41, "Se alarga: descanso"), micro(50, 52, "Paro sin causa"), micro(60, 61, null), micro(70, 71, "ingested from Gateway"),
+    ev(100, 110, { taxonomy_node_id: "x", notes: "Atasco" }),
+  ], [], machines, range, now, new Set(["m"]));
+  const g = unplanned.types.find((t) => t.name === "Microparos");
+  assert.deepEqual(g.causes.map((c) => [c.name, c.minutes, c.count]),
+    [["Sin producto", 6, 2], ["Atasco", 4, 2], ["Sin causa indicada", 4, 3], ["Se alarga: descanso", 1, 1]]);
+  assert.deepEqual(unplanned.types.find((t) => t.name === "Avería").causes.map((c) => c.name), ["Avería eléctrica"]);
+});
