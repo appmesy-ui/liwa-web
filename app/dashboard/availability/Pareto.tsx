@@ -3,10 +3,10 @@ import { pct } from "@/lib/dashboard";
 import { ParetoMetric, axisTop, pareto } from "@/lib/pareto";
 import type { Period } from "@/lib/ranges";
 import type { StopGroup } from "@/lib/stop-breakdown";
-import { whole } from "./format";
-import { Chevron } from "./StopGroups";
+import { whole } from "../_detail/format";
+import { Chevron } from "../_detail/parts";
 import d from "../dashboard.module.css";
-import a from "./availability.module.css";
+import a from "../_detail/detail.module.css";
 
 const HEIGHT = 250;
 const TOP = 14;

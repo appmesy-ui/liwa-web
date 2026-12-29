@@ -3,10 +3,10 @@ import Link from "next/link";
 import { nf } from "@/lib/dashboard";
 import { duration } from "@/lib/live-view";
 import type { Period } from "@/lib/ranges";
-import { moment } from "./format";
-import { Chevron } from "./StopGroups";
+import { moment } from "../_detail/format";
+import { Chevron } from "../_detail/parts";
 import d from "../dashboard.module.css";
-import a from "./availability.module.css";
+import a from "../_detail/detail.module.css";
 
 type Stop = {
   id: string;
