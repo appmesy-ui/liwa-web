@@ -8,7 +8,7 @@ import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import TopNav from "@/components/TopNav";
 import { nf, total } from "@/components/FinishedUnits";
-import { KpiRow, clamp01, headline, level, lineCode, pct, totals, trend } from "@/lib/dashboard";
+import { KpiRow, clamp01, level, lineCode, pct, totals, trend } from "@/lib/dashboard";
 import s from "./dashboard.module.css";
 
 const font = Hanken_Grotesk({ subsets: ["latin"], display: "swap" });
@@ -237,10 +237,8 @@ export default function DashboardPage() {
               label={RANGES[range].long}
               title={period ? `${dateTime.format(new Date(period.from))} a ${dateTime.format(new Date(period.to))}` : undefined}
             />
-            <div>
-              <h2 role={error ? "alert" : undefined}>
-                {error ? "No se han podido cargar los datos." : first ? "\u00a0" : headline(sum)}
-              </h2>
+            <div className={s.metrics}>
+              {!first && !sum && <h2 role={error ? "alert" : undefined}>{error ? "No se han podido cargar los datos." : "Sin datos en este periodo."}</h2>}
               {METRICS.map(([key, name]) => {
                 const value = sum?.[key];
                 const { label, tone } = level(value);
