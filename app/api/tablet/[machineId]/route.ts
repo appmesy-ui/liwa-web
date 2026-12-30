@@ -9,7 +9,7 @@ import { MICROSTOP_SECONDS } from "@/lib/machine-cause";
 import type { CauseNode } from "@/lib/machine-cause";
 import { splitNote } from "@/lib/pending";
 import { pickShift } from "@/lib/shifts";
-import { ASK_WITHIN_MS, tabletCauses } from "@/lib/tablet";
+import { ASK_WITHIN_MS, tabletCauses, usualCause } from "@/lib/tablet";
 import type { TabletData } from "@/lib/tablet";
 
 export const dynamic = "force-dynamic";
@@ -79,13 +79,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ mach
 
     // Las causas solo hacen falta cuando hay algo que preguntar o que nombrar.
     let causes: TabletData["causes"] = null;
+    let answers: { notes: string | null; cause: string | null }[] = [];
     if (pending.length || (list && (shiftStops.length || older.length))) {
       const [nodes, chosen, used, micro] = await Promise.all([
         read(db.from("taxonomy_nodes")
           .select("id, parent_id, name, plant_id, is_active, is_planned, requires_detail")
           .eq("org_id", machine.org_id).limit(5000)),
         read(db.from("tablet_causes").select("taxonomy_node_id").eq("machine_id", machine.id).order("position")),
-        read(db.from("events").select("taxonomy_node_id")
+        read(db.from("events").select("taxonomy_node_id, notes, classified_by")
           .eq("org_id", machine.org_id).eq("machine_id", machine.id).eq("status", "classified").eq("is_planned", false)
           .gt("duration_s", MICROSTOP_SECONDS).order("started_at", { ascending: false }).limit(200)),
         read(db.from("microstop_defaults").select("l3_id")
@@ -93,13 +94,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ mach
       ]);
       causes = tabletCauses(nodes as CauseNode[], machine.plant_id,
         chosen.map((c: any) => c.taxonomy_node_id), used.map((u: any) => u.taxonomy_node_id), micro?.l3_id ?? null);
+      // Solo lo que contestó una persona: lo que se clasifica solo no cuenta como costumbre.
+      answers = used.filter((u: any) => u.classified_by).map((u: any) => ({ notes: u.notes, cause: u.taxonomy_node_id }));
     }
     const named = [...new Set(shiftStops.map((e) => e.taxonomy_node_id).filter(Boolean))];
     const names = new Map<string, string>((named.length
       ? await read(db.from("taxonomy_nodes").select("id, name").in("id", named)) : []).map((n: any) => [n.id, n.name]));
-    const show = (e: any) => ({
-      id: e.id, started_at: e.started_at, ended_at: e.ended_at, duration_s: e.duration_s, said: splitNote(e).said,
-    });
+    const show = (e: any) => {
+      const { said } = splitNote(e);
+      return { id: e.id, started_at: e.started_at, ended_at: e.ended_at, duration_s: e.duration_s, said, usual: usualCause(said, answers) };
+    };
 
     const body: TabletData = {
       ok: true,

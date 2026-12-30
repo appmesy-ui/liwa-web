@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
-import { MICROSTOP_SECONDS, machineCause, machineSaid, noteWithSaid, plainText } from "@/lib/machine-cause";
+import { machineCause, noteWithSaid, plainText, teachable } from "@/lib/machine-cause";
 import type { CauseNode } from "@/lib/machine-cause";
 
 // ===== Tipos =====
@@ -26,14 +26,6 @@ type EventRow = {
 
 const EVENT_COLUMNS =
   "id,org_id,plant_id,startup_gap,line_id,machine_id,taxonomy_node_id,started_at,ended_at,duration_s,notes,classified_at,status,source,is_planned";
-
-/** El texto de la máquina que se puede enseñar con este paro, o null. */
-function teachable(ev: EventRow): string | null {
-  if (ev.startup_gap || !["auto", "api"].includes(ev.source ?? "")) return null;
-  if (!ev.is_planned && (ev.duration_s ?? 0) <= MICROSTOP_SECONDS) return null;
-  const said = machineSaid(ev.notes);
-  return said && said.length <= 200 ? said : null;
-}
 
 type TaxFlat = {
   id: string;

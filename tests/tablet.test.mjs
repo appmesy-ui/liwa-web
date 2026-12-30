@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clock, minutes, stopToAsk, tabletCauses } from "../lib/tablet.ts";
+import { clock, minutes, stopToAsk, tabletCauses, usualCause, usualFirst } from "../lib/tablet.ts";
 
 const n = (id, parent_id, name, x = {}) =>
   ({ id, parent_id, name, plant_id: null, is_active: true, is_planned: false, requires_detail: false, ...x });
@@ -33,6 +33,33 @@ test("no cambia la pregunta mientras el paro siga pendiente", () => {
   assert.equal(stopToAsk(p, "viejo", []).id, "viejo");
   assert.equal(stopToAsk(p, "viejo", ["viejo"]).id, "nuevo");
   assert.equal(stopToAsk(p, "nuevo", ["viejo", "nuevo"]), null);
+});
+
+const a = (notes, cause) => ({ notes, cause });
+
+test("la causa habitual: la más dada al mismo texto, con o sin nota y sin mirar acentos", () => {
+  const said = "Avería de la válvula";
+  assert.equal(usualCause(said, [a("averia de la valvula", "mec"), a("Avería de la válvula · junta nueva", "mec"), a("Otra cosa", "sal")]), "mec");
+  assert.equal(usualCause(said, [a(said, "mec"), a(said, "sal"), a(said, "cab"), a(said, "mec")]), "mec");
+});
+
+test("sin una causa clara no se sugiere nada", () => {
+  const said = "Avería de la válvula";
+  assert.equal(usualCause(null, [a(null, "mec"), a(null, "mec")]), null);
+  assert.equal(usualCause(said, [a(said, "mec")]), null);
+  assert.equal(usualCause(said, [a(said, "mec"), a(said, "mec"), a(said, "sal"), a(said, "sal")]), null);
+  assert.equal(usualCause(said, ["mec", "mec", "sal", "cab", "ele"].map((c) => a(said, c))), null);
+  assert.equal(usualCause(said, [...Array(10).fill(a(said, "sal")), ...Array(30).fill(a(said, "mec"))]), "sal");
+});
+
+test("la habitual sale la primera, también si estaba en «Otra causa», y no se pierde ninguna", () => {
+  const r = tabletCauses(nodes, "p1", ["sin", "cab", "sal", "mat", "ele"], [], "mic");
+  assert.deepEqual(ids(usualFirst(r, "sal").buttons), ["sal", "sin", "cab", "mat", "ele"]);
+  const moved = usualFirst(r, "mec");
+  assert.deepEqual(ids(moved.buttons), ["mec", "sin", "cab", "sal", "mat"]);
+  assert.deepEqual(ids(moved.others), ["ele", "lim"]);
+  assert.equal(usualFirst(r, "borrada"), r);
+  assert.equal(usualFirst(r, null), r);
 });
 
 test("tiempos", () => {

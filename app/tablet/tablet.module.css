@@ -36,6 +36,15 @@
 .after .open { margin: 0; white-space: nowrap; }
 .after .link { align-self: center; margin: 0; white-space: nowrap; }
 
+.remember { display: flex; align-items: center; gap: 1.2em; margin-top: 1.6em; padding: 1.05em 1.2em; border-radius: calc(2 * var(--u)); font-size: calc(1.8 * var(--u)); line-height: 1.35; color: var(--soft); background: #ffffff12; box-shadow: inset 0 0 0 1px #ffffff14; }
+.remember span { flex: 1; min-width: 0; text-wrap: pretty; overflow-wrap: anywhere; }
+.remember b { display: block; margin-bottom: .15em; font-size: 1.2em; font-weight: 600; letter-spacing: -.015em; color: var(--text); }
+.remember input { position: relative; flex: none; width: 3.5em; height: 2.1em; margin: 0; border-radius: 9em; appearance: none; background: #ffffff2b; transition: background .2s; }
+.remember input::after { content: ""; position: absolute; left: .2em; top: .2em; width: 1.7em; height: 1.7em; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px #0006; transition: transform .2s; }
+.remember input:checked { background: linear-gradient(90deg, #1fb8a0, #4fdc7b); }
+.remember input:checked::after { transform: translateX(1.4em); }
+.remember input:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+
 /* Pregunta */
 .split { display: grid; grid-template-columns: 1fr minmax(0, 1.12fr); gap: calc(3.4 * var(--u)); }
 .side { display: flex; flex-direction: column; min-height: 0; }
@@ -49,6 +58,8 @@
   transition: filter .18s, opacity .25s, transform .12s;
 }
 .cause small { flex-shrink: 0; max-width: 45%; font-size: .6em; font-weight: 450; letter-spacing: 0; color: var(--soft); text-align: right; }
+.cause[data-usual="true"] { box-shadow: inset 0 1px 0 #ffffff3d, inset 0 0 0 2px #5cc4ff99; background: linear-gradient(165deg, #5cc4ff3d, #5cc4ff1a); }
+.cause[data-usual="true"] small { font-size: .7em; color: var(--blue); font-weight: 550; }
 .cause svg { flex-shrink: 0; width: 1.1em; height: 1.1em; }
 .cause:active { transform: scale(.985); filter: brightness(1.4); }
 .screen button:focus-visible, .link:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: calc(2 * var(--u)); }
@@ -114,6 +125,9 @@ button.row b { color: var(--amber); }
   .side { display: contents; }
   .middle { margin: calc(1.5 * var(--u)) 0 0; }
   .sub { margin-top: .5em; }
+  .split:has(.remember) .cause:not([data-picked="true"]) { display: none; } /* sin sitio para todo: queda la elegida */
+  .split:has(.remember) .causes { flex: none; grid-auto-rows: calc(13 * var(--u)); }
+  .remember { margin-top: 1em; font-size: calc(3.2 * var(--u)); border-radius: calc(3.6 * var(--u)); }
   .after { position: absolute; bottom: 0; left: 0; right: 0; justify-content: center; }
   .split:has(.after) { padding-bottom: calc(16 * var(--u)); }
   .after :is(.open, .link) { padding-left: .9em; padding-right: .9em; font-size: calc(3.6 * var(--u)); }
