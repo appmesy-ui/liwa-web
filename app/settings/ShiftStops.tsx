@@ -1,163 +1,97 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
 import { formatCalendarDate, formatPlantClock } from "@/lib/plant-time";
+import { Check, Chips, Dialog, Field, Form, Line, api, useAction } from "./parts";
+import c from "./settings.module.css";
 
 type Stop = { start_ts: string; end_ts: string; motivo: string; line_ids: string[] };
-type Line = { id: string; code: string; name: string };
-
 const REASONS = ["Descanso", "Limpieza", "Mantenimiento", "Reunión", "Otro"];
-const small = "px-2 py-1 rounded-md border border-slate-700 hover:bg-slate-900 disabled:opacity-60";
+const URL = "/api/shifts/calendar/stops";
 
-/** Paros programados de un turno del calendario: verlos, añadirlos y quitarlos. */
-export default function ShiftStops({ shiftId, zone, lines }: { shiftId: string; zone: string; lines: Line[] }) {
-  const [stops, setStops] = useState<Stop[] | null>(null);
-  const [shiftLines, setShiftLines] = useState<string[]>([]);
-  const [ended, setEnded] = useState(false);
-  const [open, setOpen] = useState(false);
+function AddStop({ shiftId, lines, onClose, onDone }: { shiftId: string; lines: Line[]; onClose: () => void; onDone: (message: string) => void }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [reason, setReason] = useState(REASONS[0]);
   const [other, setOther] = useState("");
-  const [lineIds, setLineIds] = useState<string[]>([]);
+  const [lineIds, setLineIds] = useState(lines.map((l) => l.id));
   const [following, setFollowing] = useState(false);
-  const [removing, setRemoving] = useState<Stop | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/shifts/calendar/stops?shift_id=${shiftId}`);
-      const j = await res.json();
-      if (!res.ok || !j.ok) throw new Error(j.error);
-      setStops(j.stops);
-      setShiftLines(j.line_ids);
-      setLineIds(j.line_ids);
-      setEnded(j.ended);
-    } catch (e: any) {
-      setStops([]);
-      setMsg(e?.message || "No se han podido leer los paros programados.");
-    }
-  }, [shiftId]);
-
-  useEffect(() => { load(); }, [load]);
-
-  async function send(method: "POST" | "DELETE", body: object, done: (j: any) => string) {
-    setBusy(true);
-    setMsg("");
-    try {
-      const res = await fetch("/api/shifts/calendar/stops", {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shift_id: shiftId, ...body }),
-      });
-      const j = await res.json();
-      if (!res.ok || !j.ok) throw new Error(j.error || "No se ha podido guardar.");
-      setOpen(false);
-      setRemoving(null);
-      await load();
-      setMsg(done(j));
-    } catch (e: any) {
-      setMsg(e?.message || "No se ha podido guardar.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const add = () => {
+  const { busy, error, setError, run } = useAction();
+  const save = () => {
     const motivo = reason === "Otro" ? other.trim() : reason;
-    if (!from || !to) return setMsg("Indica a qué hora empieza y termina el paro.");
-    if (!motivo) return setMsg("Indica el motivo del paro.");
-    if (!lineIds.length) return setMsg("Selecciona al menos una línea.");
-    send("POST", { from, to, motivo, line_ids: lineIds, following }, (j) => {
+    if (!from || !to) return setError("Indica a qué hora empieza y termina.");
+    if (!motivo) return setError("Escribe el motivo.");
+    if (!lineIds.length) return setError("Elige al menos una línea.");
+    run(async () => {
+      const j = await api(URL, "POST", { shift_id: shiftId, from, to, motivo, line_ids: lineIds, following });
       const skipped = j.skipped as { date: string; reason: string }[];
-      return (j.created === 1 ? "Paro guardado." : `Paro guardado en ${j.created} turnos.`) +
-        (skipped.length ? ` ${skipped.length} sin cambios: ${formatCalendarDate(skipped[0].date)} (${skipped[0].reason.replace(/\.$/, "")})${skipped.length > 1 ? "…" : "."}` : "");
+      onDone((j.created === 1 ? "Paro guardado." : `Paro guardado en ${j.created} turnos.`) +
+        (skipped.length ? ` ${skipped.length} sin cambios: ${formatCalendarDate(skipped[0].date)} (${skipped[0].reason.replace(/\.$/, "")})${skipped.length > 1 ? "…" : "."}` : ""));
     });
   };
-  const remove = (all: boolean) => removing && send("DELETE",
-    { start_ts: removing.start_ts, end_ts: removing.end_ts, motivo: removing.motivo, following: all },
-    (j) => (j.deleted === 1 ? "Paro quitado." : `Paro quitado de ${j.deleted} turnos.`));
-
-  const choices = lines.filter((l) => shiftLines.includes(l.id));
-
   return (
-    <div className="border-t border-slate-800 pt-2 space-y-2 text-xs" data-testid="shift-stops">
-      <div className="flex items-center justify-between">
-        <span className="text-slate-400">Paros programados</span>
-        {!ended && !open && stops && (
-          <button type="button" className="text-sky-400 hover:text-sky-300" onClick={() => { setOpen(true); setMsg(""); }}>
-            Añadir paro
-          </button>
+    <Dialog title="Añadir paro programado" onClose={onClose}>
+      <Form error={error} busy={busy} onSubmit={save}>
+        <Chips label="Motivo" options={REASONS.map((r) => [r, r])} on={(r) => r === reason} onPick={setReason} />
+        {reason === "Otro" && <Field label="Cuál"><input autoFocus maxLength={80} value={other} onChange={(e) => setOther(e.target.value)} /></Field>}
+        <div className={c.half}>
+          <Field label="Empieza"><input type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="Termina"><input type="time" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        </div>
+        {lines.length > 1 && (
+          <Chips label="Líneas" options={lines.map((l) => [l.id, l.code])} on={(id) => lineIds.includes(id)}
+            onPick={(id) => setLineIds(lineIds.includes(id) ? lineIds.filter((x) => x !== id) : [...lineIds, id])} />
         )}
+        <Check label="También en los siguientes" hint="Turnos de este tipo ya creados" checked={following} onChange={(e) => setFollowing(e.target.checked)} />
+      </Form>
+    </Dialog>
+  );
+}
+
+function RemoveStop({ shiftId, stop, onClose, onDone }: { shiftId: string; stop: Stop; onClose: () => void; onDone: (message: string) => void }) {
+  const { busy, error, run } = useAction();
+  const remove = (following: boolean) => run(async () => {
+    const j = await api(URL, "DELETE", { shift_id: shiftId, start_ts: stop.start_ts, end_ts: stop.end_ts, motivo: stop.motivo, following });
+    onDone(j.deleted === 1 ? "Paro quitado." : `Paro quitado de ${j.deleted} turnos.`);
+  });
+  return (
+    <Dialog title={`Quitar ${stop.motivo.toLowerCase()}`} onClose={onClose}>
+      <div className={c.danger}>
+        {error && <p role="alert" className={c.error}>{error}</p>}
+        <button type="button" disabled={busy} onClick={() => remove(false)}>Solo de este turno</button>
+        <button type="button" disabled={busy} onClick={() => remove(true)}>De este y los siguientes</button>
       </div>
+    </Dialog>
+  );
+}
 
-      {stops === null ? <div className="text-slate-500">Cargando…</div> : !stops.length && !open && (
-        <div className="text-slate-500">Ninguno apuntado.</div>
-      )}
-      {stops?.map((s) => (
-        <div key={s.start_ts + s.end_ts + s.motivo} className="flex items-center justify-between gap-2">
-          <span>
-            {formatPlantClock(s.start_ts, zone)}–{formatPlantClock(s.end_ts, zone)} · {s.motivo}
-            {s.line_ids.length < shiftLines.length &&
-              ` · ${choices.filter((l) => s.line_ids.includes(l.id)).map((l) => l.code).join(", ")}`}
-          </span>
-          {!ended && (
-            <button type="button" className="text-red-400 hover:text-red-300" disabled={busy}
-              onClick={() => { setRemoving(s); setMsg(""); }}>Quitar</button>
-          )}
-        </div>
-      ))}
+/** Paros programados de un turno del calendario: verlos, añadirlos y quitarlos. */
+export function ShiftStops({ shiftId, zone, lines }: { shiftId: string; zone: string; lines: Line[] }) {
+  const [data, setData] = useState<{ stops: Stop[]; line_ids: string[]; ended: boolean } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<Stop | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-      {removing && (
-        <div className="rounded-md border border-red-900 p-2 space-y-2">
-          <div>¿De qué turnos quieres quitar «{removing.motivo}»?</div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={small} disabled={busy} onClick={() => remove(false)}>Solo de este</button>
-            <button type="button" className={small} disabled={busy} onClick={() => remove(true)}>De este y los siguientes</button>
-            <button type="button" className={small} onClick={() => setRemoving(null)}>Cancelar</button>
-          </div>
-        </div>
-      )}
+  const load = useCallback(() => api(`${URL}?shift_id=${shiftId}`)
+    .then((j) => { setData(j); setError(null); }).catch((e) => setError(e.message)), [shiftId]);
+  useEffect(() => { load(); }, [load]);
 
-      {open && (
-        <div className="rounded-md border border-slate-800 p-2 space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1"><span className="text-slate-400">Desde</span>
-              <input type="time" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-            <label className="space-y-1"><span className="text-slate-400">Hasta</span>
-              <input type="time" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-          </div>
-          <label className="block space-y-1"><span className="text-slate-400">Motivo</span>
-            <select className="input" value={reason} onChange={(e) => setReason(e.target.value)}>
-              {REASONS.map((r) => <option key={r}>{r}</option>)}
-            </select></label>
-          {reason === "Otro" && (
-            <input className="input" placeholder="Escribe el motivo" maxLength={80} value={other} onChange={(e) => setOther(e.target.value)} />
-          )}
-          {choices.length > 1 && (
-            <div className="flex flex-wrap gap-3">
-              {choices.map((l) => (
-                <label key={l.id} className="inline-flex items-center gap-1">
-                  <input type="checkbox" className="!w-auto" checked={lineIds.includes(l.id)}
-                    onChange={(e) => setLineIds((p) => e.target.checked ? [...p, l.id] : p.filter((x) => x !== l.id))} />
-                  <span>{l.code} · {l.name}</span>
-                </label>
-              ))}
-            </div>
-          )}
-          <label className="flex items-center gap-2">
-            <input type="checkbox" className="!w-auto" checked={following} onChange={(e) => setFollowing(e.target.checked)} />
-            <span>También en los siguientes turnos de este tipo ya creados</span>
-          </label>
-          <div className="flex justify-end gap-2">
-            <button type="button" className={small} disabled={busy} onClick={() => { setOpen(false); setMsg(""); }}>Cancelar</button>
-            <button type="button" className="px-2 py-1 rounded-md bg-sky-600 text-white hover:bg-sky-500 disabled:opacity-60"
-              disabled={busy} onClick={add}>Guardar paro</button>
-          </div>
-        </div>
-      )}
-      {msg && <div role="status" className="text-slate-200">{msg}</div>}
+  const done = (text: string) => { setAdding(false); setRemoving(null); setMessage(text); load(); };
+  const own = lines.filter((l) => data?.line_ids.includes(l.id));
+  return (
+    <div className={c.stops}>
+      {data?.stops.map((x) => {
+        const some = x.line_ids.length < data.line_ids.length && own.filter((l) => x.line_ids.includes(l.id)).map((l) => l.code).join(", ");
+        return (
+          <button key={x.start_ts + x.end_ts + x.motivo} type="button" disabled={data.ended} title={data.ended ? undefined : "Quitar"} onClick={() => setRemoving(x)}>
+            <span>{x.motivo}{some && `, ${some}`}</span><span>{formatPlantClock(x.start_ts, zone)} a {formatPlantClock(x.end_ts, zone)}</span>
+          </button>
+        );
+      })}
+      {error && <p role="alert" className={c.error}>{error}</p>}
+      {message && <p role="status" className={c.done}>{message}</p>}
+      {data && !data.ended && <button type="button" className={c.link} onClick={() => { setMessage(null); setAdding(true); }}>Añadir paro programado</button>}
+      {adding && <AddStop shiftId={shiftId} lines={own} onClose={() => setAdding(false)} onDone={done} />}
+      {removing && <RemoveStop shiftId={shiftId} stop={removing} onClose={() => setRemoving(null)} onDone={done} />}
     </div>
   );
 }

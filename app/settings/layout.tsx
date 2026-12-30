@@ -21,7 +21,7 @@ export default async function SettingsLayout({
   } = await supabase.auth.getSession();
 
   if (!session) {
-    redirect("/login?next=/settings");
+    redirect("/signin?next=/settings");
   }
 
   return <>{children}</>;

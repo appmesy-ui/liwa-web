@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
+import { splitNote } from "@/lib/pending";
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +72,9 @@ export async function GET(req: NextRequest) {
         plant_id,
         startup_gap,
         status,
-        classified_at
+        classified_at,
+        source,
+        notes
       `
       )
       .order("started_at", { ascending: false })
@@ -106,6 +109,7 @@ export async function GET(req: NextRequest) {
     // 4) Labels (línea/ máquina)
     let lineCodeById: Record<string, string | null> = {};
     let machineCodeById: Record<string, string | null> = {};
+    const machineNameById: Record<string, string | null> = {};
     if ((data?.length ?? 0) > 0) {
       const lineIds = Array.from(new Set((data ?? []).map((r: any) => r.line_id).filter(Boolean)));
       const machIds = Array.from(new Set((data ?? []).map((r: any) => r.machine_id).filter(Boolean)));
@@ -131,6 +135,7 @@ export async function GET(req: NextRequest) {
         if (machErr) throw machErr;
         for (const r of machRows ?? []) {
           machineCodeById[(r as any).id] = (r as any).code ?? (r as any).name ?? null;
+          machineNameById[(r as any).id] = (r as any).name ?? (r as any).code ?? null;
         }
       }
     }
@@ -146,6 +151,8 @@ export async function GET(req: NextRequest) {
         machine_id: r.machine_id ?? null,
         line_code: r.line_id ? (lineCodeById[r.line_id] ?? null) : null,
         machine_code: r.machine_id ? (machineCodeById[r.machine_id] ?? null) : null,
+        machine_name: r.machine_id ? (machineNameById[r.machine_id] ?? null) : null,
+        said: splitNote(r).said,
         startup_gap: r.startup_gap === true,
         plant_timezone: timezoneByPlant[r.plant_id] ?? null,
         n2_name: reasonById[r.id]?.level2 ?? null,

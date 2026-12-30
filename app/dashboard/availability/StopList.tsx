@@ -4,6 +4,7 @@ import { nf } from "@/lib/dashboard";
 import { duration } from "@/lib/live-view";
 import type { Period } from "@/lib/ranges";
 import { moment } from "../_detail/format";
+import { Pages } from "../_detail/Pages";
 import { Chevron } from "../_detail/parts";
 import d from "../dashboard.module.css";
 import a from "../_detail/detail.module.css";
@@ -121,7 +122,6 @@ export default function StopList({ period, names }: { period: Period; names: Map
     return () => { alive = false; };
   }, [period, filter, size, page]);
 
-  const pages = Math.max(1, Math.ceil(total / size));
   return (
     <section className={`${a.panel} ${a.list}`}>
       <div className={a.head}>
@@ -146,19 +146,11 @@ export default function StopList({ period, names }: { period: Period; names: Map
               ))}
             </tbody>
           </table>
-          <div className={a.pages}>
-            <span>{nf.format(page * size + 1)} a {nf.format(page * size + rows.length)} de {nf.format(total)}</span>
-            <div>
-              <select aria-label="Filas por página" value={size} onChange={(e) => { setPage(0); setSize(Number(e.target.value)); }}>
-                {SIZES.map((n) => <option key={n} value={n}>{n} filas</option>)}
-              </select>
-              <select aria-label="Página" value={page} onChange={(e) => setPage(Number(e.target.value))}>
-                {Array.from({ length: pages }, (_, i) => <option key={i} value={i}>Página {i + 1} de {pages}</option>)}
-              </select>
-              <button type="button" className={a.link} disabled={page === 0} onClick={() => setPage(page - 1)}>Anterior</button>
-              <button type="button" className={a.link} disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Siguiente</button>
-            </div>
-          </div>
+          <Pages page={page} size={size} total={total} onPage={setPage}>
+            <select aria-label="Filas por página" value={size} onChange={(e) => { setPage(0); setSize(Number(e.target.value)); }}>
+              {SIZES.map((n) => <option key={n} value={n}>{n} filas</option>)}
+            </select>
+          </Pages>
         </>
       )}
     </section>
