@@ -30,6 +30,7 @@ export default function TabletPage() {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [listing, setListing] = useState(false);
   const [opened, setOpened] = useState<string | null>(null); // el paro elegido en la lista
+  const [past, setPast] = useState(false); // en vertical, la pestaña de turnos anteriores
   const [more, setMore] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const lastOk = useRef(Date.now());
@@ -95,6 +96,7 @@ export default function TabletPage() {
     withList.current = open;
     setListing(open);
     setOpened(null);
+    setPast(false);
     if (open) load(true);
   }, [load]);
   // La lista se cierra sola: la pantalla que se ve de lejos es la del estado.
@@ -280,41 +282,65 @@ export default function TabletPage() {
   const toAsk = (p: TabletStop) => (
     <button key={p.id} className={s.row} onClick={() => setOpened(p.id)}>{row(p, null)}<svg viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" /></svg></button>
   );
-  // Si quedan de turnos anteriores, lo que falta por contestar va primero y por días.
-  const waiting: TabletStop[] = data.older.length ? [...data.stops.filter((p) => p.ask), ...data.older] : [];
-  const heading = (p: TabletStop) =>
-    data.older.includes(p) && dayName(p.started_at) === "Hoy" ? "Hoy, turno anterior" : dayName(p.started_at);
-  if (listing) return (
+  const heading = (p: TabletStop) => (dayName(p.started_at) === "Hoy" ? "Hoy, turno anterior" : dayName(p.started_at));
+  const alert = notice && <p className={s.notice} role="alert">{notice}</p>;
+  const exits = (
+    <div className={s.after}>
+      <button className={s.open} onClick={() => show(false)}>Volver al inicio</button>
+      <a className={s.link} href="/tablet">Cambiar de máquina</a>
+    </div>
+  );
+  const ofShift = (
+    <div className={s.list}>
+      {state === "stop" && data.since && (
+        <div className={s.row} data-now><time>{at(data.since)}</time><b>En curso</b></div>
+      )}
+      {data.stops.map((p) => (p.ask ? toAsk(p) : <div key={p.id} className={s.row}>{row(p, p.cause)}</div>))}
+      {!!data.micro?.count && (
+        <div className={s.row} data-soft><time /><b>{data.micro.count} {data.micro.count === 1 ? "microparo" : "microparos"}</b><span>{minutes(data.micro.seconds)} min</span></div>
+      )}
+      {!data.stops.length && !data.micro?.count && state !== "stop" && <p className={s.sub}>Ningún paro en este turno.</p>}
+    </div>
+  );
+  if (listing && !data.older.length) return (
     <div className={s.split}>
       <div className={s.side}>
         {status()}
         <div className={s.middle}>
-          <h1 className={s.title}>Paros.</h1>
-          <p className={s.sub}><b>{total}</b> en este turno{unanswered > 0 && <>, <span className={s.missing}>{unanswered} sin causa</span></>}</p>
-          {notice && <p className={s.notice} role="alert">{notice}</p>}
+          <h1 className={s.title}>Este turno.</h1>
+          <p className={s.sub}><b>{total}</b>{unanswered > 0 && <>, <span className={s.missing}>{unanswered} sin causa</span></>}</p>
+          {alert}
         </div>
-        <div className={s.after}>
-          <button className={s.open} onClick={() => show(false)}>Volver al inicio</button>
-          <a className={s.link} href="/tablet">Cambiar de máquina</a>
-        </div>
+        {exits}
       </div>
-      <div className={s.list}>
-        {state === "stop" && data.since && (
-          <div className={s.row} data-now><time>{at(data.since)}</time><b>En curso</b></div>
-        )}
-        {waiting.map((p, i) => (
-          <Fragment key={p.id}>
-            {(!i || heading(p) !== heading(waiting[i - 1])) && <h2 className={s.day}>{heading(p)}</h2>}
-            {toAsk(p)}
-          </Fragment>
-        ))}
-        {waiting.length > 0 && <h2 className={s.day}>Este turno</h2>}
-        {data.stops.filter((p) => !waiting.includes(p))
-          .map((p) => (p.ask ? toAsk(p) : <div key={p.id} className={s.row}>{row(p, p.cause)}</div>))}
-        {!!data.micro?.count && (
-          <div className={s.row} data-soft><time /><b>{data.micro.count} {data.micro.count === 1 ? "microparo" : "microparos"}</b><span>{minutes(data.micro.seconds)} min</span></div>
-        )}
-        {!data.stops.length && !data.micro?.count && state !== "stop" && <p className={s.sub}>Ningún paro en este turno.</p>}
+      {ofShift}
+    </div>
+  );
+  // Con paros de turnos anteriores sin causa hay dos zonas: a la vez en horizontal, con pestañas en vertical.
+  if (listing) return (
+    <div className={s.board}>
+      <div className={s.bar}>{status()}{exits}</div>
+      {alert}
+      <div className={s.tabs}>
+        <button aria-pressed={!past} onClick={() => setPast(false)}>Este turno</button>
+        <button aria-pressed={past} onClick={() => setPast(true)}>Anteriores <span className={s.missing}>{data.older.length}</span></button>
+      </div>
+      <div className={s.zones}>
+        <section className={s.zone} data-off={past}>
+          <h2 className={s.name}>Este turno<small>{total}</small></h2>
+          {ofShift}
+        </section>
+        <section className={s.zone} data-off={!past}>
+          <h2 className={s.name}>Anteriores<small className={s.missing}>{data.older.length} sin causa</small></h2>
+          <div className={s.list}>
+            {data.older.map((p, i) => (
+              <Fragment key={p.id}>
+                {(!i || heading(p) !== heading(data.older[i - 1])) && <h3 className={s.day}>{heading(p)}</h3>}
+                {toAsk(p)}
+              </Fragment>
+            ))}
+          </div>
+        </section>
       </div>
     </div>
   );
