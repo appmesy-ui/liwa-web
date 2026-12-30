@@ -124,13 +124,20 @@ export default function TabletPage() {
     return () => clearTimeout(t);
   }, [answer]);
 
-  const skip = useCallback((id: string) => {
+  const skip = useCallback((...ids: string[]) => {
     setSkipped((prev) => {
-      const next = [...prev, id].slice(-50);
+      const next = [...prev, ...ids].slice(-50);
       try { localStorage.setItem(skipKey, JSON.stringify(next)); } catch {}
       return next;
     });
   }, [skipKey]);
+
+  // Al inicio se va de verdad: si quedan paros por contestar, esperan en la lista.
+  function home() {
+    skip(...(data?.pending ?? []).map((p) => p.id));
+    setAnswer(null);
+    show(false);
+  }
 
   const forget = (id: string, cause: string | null) =>
     setData((d) => d && {
@@ -225,7 +232,12 @@ export default function TabletPage() {
             {notice && <p className={s.notice} role="alert">{notice}</p>}
           </div>
           {answer
-            ? <button className={s.link} onClick={undo} style={{ visibility: answer.saved ? "visible" : "hidden" }}>Deshacer</button>
+            ? (
+              <div className={s.after} style={{ visibility: answer.saved ? "visible" : "hidden" }}>
+                <button className={s.open} onClick={home}>Volver al inicio</button>
+                <button className={s.link} onClick={undo}>Deshacer</button>
+              </div>
+            )
             : more
               ? <button className={s.link} onClick={() => setMore(false)}>Volver</button>
               : <button className={s.link} onClick={() => (listing ? setOpened(null) : skip(shown.id))}>{listing ? "Volver" : "Ahora no"}</button>}
@@ -259,7 +271,10 @@ export default function TabletPage() {
           <p className={s.sub}><b>{total}</b>{unanswered > 0 && <>, <span className={s.missing}>{unanswered} sin causa</span></>}</p>
           {notice && <p className={s.notice} role="alert">{notice}</p>}
         </div>
-        <button className={s.link} onClick={() => show(false)}>Volver</button>
+        <div className={s.after}>
+          <button className={s.open} onClick={() => show(false)}>Volver al inicio</button>
+          <a className={s.link} href="/tablet">Cambiar de máquina</a>
+        </div>
       </div>
       <div className={s.list}>
         {state === "stop" && data.since && (
