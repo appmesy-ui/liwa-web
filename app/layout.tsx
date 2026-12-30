@@ -3,10 +3,8 @@ export const dynamic = "force-dynamic";
 export const revalidate = false;
 
 import "./globals.css";
+import type { ReactNode } from "react";
 import type { Metadata, Viewport } from "next";
-import AppHeader from "../components/AppHeader";
-import { cookies } from "next/headers";
-import { createServerComponentClient } from "@supabase/auth-helpers-nextjs";
 
 export const metadata: Metadata = {
   title: "LIWA",
@@ -21,27 +19,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0ea5b7",
+  themeColor: "#070a12",
 };
 
-export default async function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  // ✅ Solo mostramos el header si hay sesión
-  const cookieStore = await cookies();
-  const supabase = createServerComponentClient({ cookies: () => cookieStore as any });
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="es" className="h-full bg-slate-950">
-      <body className="min-h-screen h-full bg-slate-950 text-slate-100 antialiased">
-        {session ? <AppHeader /> : null}
-        <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
-      </body>
+    <html lang="es">
+      <body><main>{children}</main></body>
     </html>
   );
 }

@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
-import { takeNext } from "../../../lib/auth/next-path";
-
-type Stage = "checking" | "recovery" | "done";
+import { Failure, Field, RingScreen, Submit } from "@/components/RingScreen";
+import { takeNext } from "@/lib/auth/next-path";
 
 export default function AuthCallbackPage() {
   const router = useRouter();
   const supabase = createClientComponentClient();
 
-  const [stage, setStage] = useState<Stage>("checking");
+  const [stage, setStage] = useState<"checking" | "recovery">("checking");
   const [pwd, setPwd] = useState("");
   const [pwd2, setPwd2] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const navigated = useRef(false);
   const safeReplace = (path: string) => {
@@ -72,58 +73,28 @@ export default function AuthCallbackPage() {
     return () => { mounted = false; };
   }, [router, supabase]);
 
-  const onSubmitNewPassword = async (e: React.FormEvent) => {
+  async function save(e: FormEvent) {
     e.preventDefault();
-    if (pwd.length < 8) return alert("La contraseña debe tener al menos 8 caracteres.");
-    if (pwd !== pwd2) return alert("Las contraseñas no coinciden.");
+    if (pwd !== pwd2) return setError("Las dos contraseñas no son iguales.");
+    setError(null);
+    setSaving(true);
+    const { error: failed } = await supabase.auth.updateUser({ password: pwd });
+    if (!failed) return window.location.replace("/dashboard"); // el enlace ya abrió la sesión
+    setSaving(false);
+    setError(failed.code === "same_password" ? "Elige una contraseña distinta de la anterior."
+      : failed.code === "weak_password" ? "La contraseña es demasiado fácil. Usa al menos 8 caracteres variados."
+      : "No se ha podido cambiar la contraseña. Inténtalo de nuevo.");
+  }
 
-    const { error } = await supabase.auth.updateUser({ password: pwd });
-    if (error) return alert(error.message || "No se pudo actualizar la contraseña.");
-
-    if (typeof window !== "undefined") {
-      sessionStorage.setItem("signin_flash", "reset_ok");
-    }
-    setStage("done");
-    safeReplace("/signin");
-  };
-
+  if (stage === "checking") return <RingScreen lap={0} note="Abriendo el enlace…" />;
   return (
-    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-white to-slate-100 p-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200/60 bg-white/90 shadow-xl backdrop-blur p-6">
-        {stage === "checking" && (
-          <div className="text-center">
-            <h1 className="text-xl font-semibold">Procesando enlace…</h1>
-            <p className="text-slate-600 mt-2">Un momento por favor.</p>
-          </div>
-        )}
-
-        {stage === "recovery" && (
-          <div>
-            <h1 className="text-xl font-semibold">Crear nueva contraseña</h1>
-            <p className="text-slate-600 mt-2">Ingresa tu nueva contraseña y confírmala.</p>
-            <form className="mt-4 space-y-4" onSubmit={onSubmitNewPassword}>
-              <div>
-                <label className="block text-sm font-medium text-slate-700">Nueva contraseña</label>
-                <input type="password" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 outline-none focus:ring-2 focus:ring-slate-400" value={pwd} onChange={(e) => setPwd(e.target.value)} placeholder="********" minLength={8} />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700">Confirmar contraseña</label>
-                <input type="password" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 outline-none focus:ring-2 focus:ring-slate-400" value={pwd2} onChange={(e) => setPwd2(e.target.value)} placeholder="********" minLength={8} />
-              </div>
-              <button type="submit" className="w-full rounded-xl bg-slate-900 text-white py-2.5 font-medium hover:opacity-90 transition">
-                Guardar contraseña
-              </button>
-            </form>
-          </div>
-        )}
-
-        {stage === "done" && (
-          <div className="text-center">
-            <h1 className="text-xl font-semibold">Listo</h1>
-            <p className="text-slate-600 mt-2">Redirigiendo…</p>
-          </div>
-        )}
-      </div>
-    </main>
+    <RingScreen title="Nueva contraseña">
+      <Failure>{error}</Failure>
+      <form onSubmit={save}>
+        <Field label="Contraseña, mínimo 8 caracteres" type="password" required minLength={8} autoComplete="new-password" value={pwd} onChange={(e) => setPwd(e.target.value)} />
+        <Field label="Repítela" type="password" required autoComplete="new-password" value={pwd2} onChange={(e) => setPwd2(e.target.value)} />
+        <Submit disabled={saving}>{saving ? "Guardando…" : "Guardar"}</Submit>
+      </form>
+    </RingScreen>
   );
 }

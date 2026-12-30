@@ -165,7 +165,7 @@ export default function LivePage() {
   ].filter(Boolean).join(" · ");
 
   return (
-    <div className={`${font.className} ${s.screen} ${l.screen}`} data-full-bleed>
+    <div className={`${font.className} ${s.screen} ${l.screen}`}>
       <TopNav current="/dashboard/live" email={email} />
       <div className={s.main}>
         <div className={s.top}>

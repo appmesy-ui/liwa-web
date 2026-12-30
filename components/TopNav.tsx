@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+import Logo from "./Logo";
 import s from "./TopNav.module.css";
 
 const LINKS = [
@@ -13,7 +14,7 @@ const LINKS = [
   ["/settings", "Configuración"],
 ] as const;
 
-/** Menú único de LIWA. Lo usan las pantallas de lib/own-menu. */
+/** Menú único de LIWA. */
 export default function TopNav({ current, email }: { current: string; email?: string | null }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -52,15 +53,14 @@ export default function TopNav({ current, email }: { current: string; email?: st
     <header className={s.bar} data-solid={scrolled || open}>
       <div className={s.inner}>
         <Link href="/dashboard" className={s.logo} aria-label="LIWA">
-          <svg viewBox="0 0 66 36" fill="none" stroke="#19c3c3" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M18 2 6 18 18 34M28 34 38 2M48 2 60 18 48 34" />
-          </svg>
-          LIWA
+          <Logo />
         </Link>
         <nav className={s.links} aria-label="Principal">{links}</nav>
-        <Link href={aiHref} className={s.ai} aria-label="Preguntar a la IA" title="Preguntar a la IA">
-          <span><b>IA</b></span>
-        </Link>
+        {current !== "/ai" && (
+          <Link href={aiHref} className={s.ai} aria-label="Preguntar a la IA" title="Preguntar a la IA">
+            <span><b>IA</b></span>
+          </Link>
+        )}
         <button type="button" className={s.out} onClick={signOut} title={email ?? undefined}>
           Cerrar sesión
         </button>
