@@ -20,6 +20,8 @@ export type TabletData = {
   since: string | null;
   /** Los del turno, del más reciente al más antiguo. Los microparos van solo contados y con la lista abierta. */
   stops: ShiftStop[];
+  /** Los de turnos anteriores que siguen sin causa, también del más reciente al más antiguo. */
+  older: TabletStop[];
   micro: { count: number; seconds: number } | null;
   pending: TabletStop[];
   causes: { buttons: TabletCause[]; others: TabletCause[] } | null;

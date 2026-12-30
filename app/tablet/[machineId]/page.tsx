@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { clock, minutes, stopToAsk } from "@/lib/tablet";
 import type { TabletCause, TabletData, TabletStop } from "@/lib/tablet";
@@ -113,7 +113,7 @@ export default function TabletPage() {
 
   // Con la lista abierta no se pregunta por otro paro: se contesta el que se toca.
   const stop = !data || answer ? null
-    : listing ? data.stops.find((p) => p.id === opened && p.ask) ?? null
+    : listing ? [...data.stops.filter((p) => p.ask), ...data.older].find((p) => p.id === opened) ?? null
     : stopToAsk(data.pending, asking, skipped);
   useEffect(() => { if (stop && stop.id !== asking) { setAsking(stop.id); setMore(false); setNotice(null); } }, [stop, asking]);
 
@@ -141,7 +141,7 @@ export default function TabletPage() {
 
   const forget = (id: string, cause: string | null) =>
     setData((d) => d && {
-      ...d, pending: d.pending.filter((p) => p.id !== id),
+      ...d, pending: d.pending.filter((p) => p.id !== id), older: d.older.filter((p) => p.id !== id),
       stops: d.stops.map((p) => (p.id === id ? { ...p, cause, ask: false } : p)),
     });
 
@@ -181,7 +181,9 @@ export default function TabletPage() {
       version.current++;
       if (!res.ok) throw new Error();
       setData((d) => d && { ...d, causes: d.causes ?? answer.causes, pending: [back, ...d.pending.filter((p) => p.id !== back.id)],
-        stops: d.stops.map((p) => (p.id === back.id ? { ...p, cause: null, ask: true } : p)) });
+        stops: d.stops.map((p) => (p.id === back.id ? { ...p, cause: null, ask: true } : p)),
+        older: d.stops.some((p) => p.id === back.id) ? d.older
+          : [back, ...d.older.filter((p) => p.id !== back.id)].sort((a, b) => b.started_at.localeCompare(a.started_at)) });
       setAsking(back.id);
       if (listing) setOpened(back.id);
       setMore(false);
@@ -194,6 +196,16 @@ export default function TabletPage() {
   const at = (iso: string) => new Intl.DateTimeFormat("es-ES", {
     timeZone: data?.timezone || undefined, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }).format(new Date(iso));
+  const day = (iso: string) => new Intl.DateTimeFormat("es-ES", {
+    timeZone: data?.timezone || undefined, weekday: "long", day: "numeric", month: "long",
+  }).format(new Date(iso)).replace(",", "");
+  /** Hoy, Ayer, Lunes 28 de diciembre */
+  const dayName = (iso: string) => {
+    const today = now + drift.current, name = day(iso);
+    if (name === day(new Date(today).toISOString())) return "Hoy";
+    if (name === day(new Date(today - 86_400_000).toISOString())) return "Ayer";
+    return name[0].toUpperCase() + name.slice(1);
+  };
 
   if (needsLogin) return (
     <Plain title="Hay que iniciar sesión.">
@@ -218,7 +230,8 @@ export default function TabletPage() {
     const picked = answer?.cause.id;
     const inOthers = !!picked && !causes.buttons.some((c) => c.id === picked);
     const list = more || inOthers ? causes.others : causes.buttons;
-    const span = `de ${at(shown.started_at)} a ${at(shown.ended_at)}`;
+    const when = dayName(shown.started_at);
+    const span = `${when === "Hoy" ? "" : `${when.toLowerCase()} `}de ${at(shown.started_at)} a ${at(shown.ended_at)}`;
     const n = minutes(shown.duration_s);
     const long = `${n} ${n === 1 ? "minuto" : "minutos"}`;
     return (
@@ -259,16 +272,25 @@ export default function TabletPage() {
     );
   }
 
-  // ===== Paros del turno =====
-  const unanswered = data.stops.filter((p) => p.ask).length;
+  // ===== Paros del turno y los que quedaron sin causa en turnos anteriores =====
+  const unanswered = data.stops.filter((p) => p.ask).length + data.older.length;
   const total = `${data.stops.length} ${data.stops.length === 1 ? "paro" : "paros"}`;
+  const row = (p: TabletStop, cause: string | null) =>
+    <><time>{at(p.started_at)}</time><b>{cause ?? "Sin causa"}{!cause && p.said && <small>{p.said}</small>}</b><span>{minutes(p.duration_s)} min</span></>;
+  const toAsk = (p: TabletStop) => (
+    <button key={p.id} className={s.row} onClick={() => setOpened(p.id)}>{row(p, null)}<svg viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" /></svg></button>
+  );
+  // Si quedan de turnos anteriores, lo que falta por contestar va primero y por días.
+  const waiting: TabletStop[] = data.older.length ? [...data.stops.filter((p) => p.ask), ...data.older] : [];
+  const heading = (p: TabletStop) =>
+    data.older.includes(p) && dayName(p.started_at) === "Hoy" ? "Hoy, turno anterior" : dayName(p.started_at);
   if (listing) return (
     <div className={s.split}>
       <div className={s.side}>
         {status()}
         <div className={s.middle}>
-          <h1 className={s.title}>Paros del turno.</h1>
-          <p className={s.sub}><b>{total}</b>{unanswered > 0 && <>, <span className={s.missing}>{unanswered} sin causa</span></>}</p>
+          <h1 className={s.title}>Paros.</h1>
+          <p className={s.sub}><b>{total}</b> en este turno{unanswered > 0 && <>, <span className={s.missing}>{unanswered} sin causa</span></>}</p>
           {notice && <p className={s.notice} role="alert">{notice}</p>}
         </div>
         <div className={s.after}>
@@ -280,12 +302,15 @@ export default function TabletPage() {
         {state === "stop" && data.since && (
           <div className={s.row} data-now><time>{at(data.since)}</time><b>En curso</b></div>
         )}
-        {data.stops.map((p) => {
-          const row = <><time>{at(p.started_at)}</time><b>{p.cause ?? "Sin causa"}{!p.cause && p.said && <small>{p.said}</small>}</b><span>{minutes(p.duration_s)} min</span></>;
-          return p.ask
-            ? <button key={p.id} className={s.row} onClick={() => setOpened(p.id)}>{row}<svg viewBox="0 0 8 14" aria-hidden="true"><path d="m1.5 1.5 5 5.5-5 5.5" /></svg></button>
-            : <div key={p.id} className={s.row}>{row}</div>;
-        })}
+        {waiting.map((p, i) => (
+          <Fragment key={p.id}>
+            {(!i || heading(p) !== heading(waiting[i - 1])) && <h2 className={s.day}>{heading(p)}</h2>}
+            {toAsk(p)}
+          </Fragment>
+        ))}
+        {waiting.length > 0 && <h2 className={s.day}>Este turno</h2>}
+        {data.stops.filter((p) => !waiting.includes(p))
+          .map((p) => (p.ask ? toAsk(p) : <div key={p.id} className={s.row}>{row(p, p.cause)}</div>))}
         {!!data.micro?.count && (
           <div className={s.row} data-soft><time /><b>{data.micro.count} {data.micro.count === 1 ? "microparo" : "microparos"}</b><span>{minutes(data.micro.seconds)} min</span></div>
         )}
@@ -311,11 +336,11 @@ export default function TabletPage() {
             <div className={s.timer} data-long={elapsed >= 3600}>{clock(elapsed)}</div>
           </div>
         ) : <h1 className={s.huge}>{offline ? "Sin conexión" : LABEL[data.state]}.</h1>}
-        {data.state !== "no_shift" && (
+        {(data.state !== "no_shift" || data.older.length > 0) && (
           <div className={s.aside}>
             {!stopped && last && <>Último paro, {at(last.started_at)}<b>{last.cause ?? "Sin causa"}, {minutes(last.duration_s)} min</b></>}
             <button className={s.open} onClick={() => show(true)}>
-              Paros del turno{unanswered > 0 && <span className={s.missing}>{unanswered} sin causa</span>}
+              Paros{unanswered > 0 && <span className={s.missing}>{unanswered} sin causa</span>}
             </button>
           </div>
         )}
