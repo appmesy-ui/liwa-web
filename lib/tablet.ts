@@ -1,4 +1,4 @@
-import { finalCauses } from "./machine-cause.ts";
+import { finalCauses, plainText } from "./machine-cause.ts";
 import type { CauseNode } from "./machine-cause.ts";
 import type { MachineState } from "./live-machines.ts";
 
@@ -8,7 +8,8 @@ export const TABLET_BUTTONS = 5;
 export const ASK_WITHIN_MS = 60 * 60 * 1000;
 
 export type TabletCause = { id: string; name: string; group: string | null };
-export type TabletStop = { id: string; started_at: string; ended_at: string; duration_s: number; said: string | null };
+/** `usual`: la causa que se suele dar a lo que dice la máquina, si hay una clara. */
+export type TabletStop = { id: string; started_at: string; ended_at: string; duration_s: number; said: string | null; usual: string | null };
 /** Un paro del turno. `ask`: se puede contestar desde la tablet. */
 export type ShiftStop = TabletStop & { cause: string | null; ask: boolean };
 export type TabletData = {
@@ -48,6 +49,36 @@ export function tabletCauses(
   const show = (n: CauseNode): TabletCause =>
     ({ id: n.id, name: n.name, group: (n.parent_id && byId.get(n.parent_id)?.name) || null });
   return { buttons: buttons.map(show), others: sorted.filter((n) => !buttons.includes(n)).map(show) };
+}
+
+/** Respuestas que se miran para saber cuál es la habitual, y cuántas iguales hacen falta. */
+const USUAL_LAST = 10;
+const USUAL_MIN = 2;
+
+/**
+ * La causa habitual de un texto de la máquina: la más dada por personas en sus últimas
+ * respuestas, si son al menos dos, la mitad o más, y sin empate. `answers`, de la más reciente a la más antigua.
+ */
+export function usualCause(said: string | null, answers: { notes: string | null; cause: string | null }[]): string | null {
+  if (!said) return null;
+  const key = plainText(said);
+  const same = answers.filter((a) => {
+    const text = plainText(a.notes ?? "");
+    return a.cause && (text === key || text.startsWith(`${key} · `));
+  }).slice(0, USUAL_LAST);
+  const count = new Map<string, number>();
+  for (const a of same) count.set(a.cause!, (count.get(a.cause!) ?? 0) + 1);
+  const [first, second] = [...count].sort((a, b) => b[1] - a[1]);
+  return first && first[1] >= USUAL_MIN && first[1] * 2 >= same.length && first[1] !== second?.[1] ? first[0] : null;
+}
+
+/** Los botones con la causa habitual la primera; si estaba en «Otra causa», deja allí la última. */
+export function usualFirst(causes: NonNullable<TabletData["causes"]>, usual: string | null) {
+  const first = [...causes.buttons, ...causes.others].find((c) => c.id === usual);
+  if (!first) return causes;
+  const rest = causes.buttons.filter((c) => c !== first);
+  const buttons = [first, ...rest].slice(0, TABLET_BUTTONS);
+  return { buttons, others: [...rest.filter((c) => !buttons.includes(c)), ...causes.others.filter((c) => c !== first)] };
 }
 
 /** El paro por el que se pregunta: el que ya está en pantalla mientras siga pendiente; si no, el último. */

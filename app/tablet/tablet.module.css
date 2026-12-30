@@ -49,6 +49,8 @@
   transition: filter .18s, opacity .25s, transform .12s;
 }
 .cause small { flex-shrink: 0; max-width: 45%; font-size: .6em; font-weight: 450; letter-spacing: 0; color: var(--soft); text-align: right; }
+.cause[data-usual="true"] { box-shadow: inset 0 1px 0 #ffffff3d, inset 0 0 0 2px #5cc4ff99; background: linear-gradient(165deg, #5cc4ff3d, #5cc4ff1a); }
+.cause[data-usual="true"] small { font-size: .7em; color: var(--blue); font-weight: 550; }
 .cause svg { flex-shrink: 0; width: 1.1em; height: 1.1em; }
 .cause:active { transform: scale(.985); filter: brightness(1.4); }
 .screen button:focus-visible, .link:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: calc(2 * var(--u)); }

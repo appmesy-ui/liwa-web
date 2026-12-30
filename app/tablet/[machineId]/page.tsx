@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { clock, minutes, stopToAsk } from "@/lib/tablet";
+import { clock, minutes, stopToAsk, usualFirst } from "@/lib/tablet";
 import type { TabletCause, TabletData, TabletStop } from "@/lib/tablet";
 import type { MachineState } from "@/lib/live-machines";
 import { Logo } from "../Logo";
@@ -227,8 +227,9 @@ export default function TabletPage() {
 
   // ===== Pregunta y respuesta =====
   const shown = answer?.stop ?? stop;
-  const causes = answer?.causes ?? data.causes;
-  if (shown && causes) {
+  const offered = answer?.causes ?? data.causes;
+  if (shown && offered) {
+    const causes = usualFirst(offered, shown.usual);
     const picked = answer?.cause.id;
     const inOthers = !!picked && !causes.buttons.some((c) => c.id === picked);
     const list = more || inOthers ? causes.others : causes.buttons;
@@ -259,10 +260,11 @@ export default function TabletPage() {
         </div>
         <div className={`${s.causes} ${more || inOthers ? s.scroll : ""}`} data-answered={!!answer}>
           {list.map((c) => (
-            <button key={c.id} className={s.cause} disabled={!!answer} data-picked={c.id === picked} onClick={() => choose(c)}>
+            <button key={c.id} className={s.cause} disabled={!!answer} data-picked={c.id === picked} data-usual={c.id === shown.usual} onClick={() => choose(c)}>
               {c.name}
               {c.id === picked
                 ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 4.6 4.6L19 7.5" /></svg>
+                : c.id === shown.usual ? <small>Habitual</small>
                 : (more || inOthers) && c.group && <small>{c.group}</small>}
             </button>
           ))}
