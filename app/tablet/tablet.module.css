@@ -32,6 +32,10 @@
 .notice { margin-top: .9em; font-size: calc(2.1 * var(--u)); font-weight: 500; color: #ff9aa3; }
 .link { align-self: flex-start; margin: 0 -1em -.7em; padding: .7em 1em; min-height: 48px; font-size: calc(2.1 * var(--u)); font-weight: 500; letter-spacing: -.01em; color: var(--blue); }
 
+.after { display: flex; align-items: center; gap: calc(1.2 * var(--u)); }
+.after .open { margin: 0; white-space: nowrap; }
+.after .link { align-self: center; margin: 0; white-space: nowrap; }
+
 /* Pregunta */
 .split { display: grid; grid-template-columns: 1fr minmax(0, 1.12fr); gap: calc(3.4 * var(--u)); }
 .side { display: flex; flex-direction: column; min-height: 0; }
@@ -96,6 +100,9 @@ button.row b { color: var(--amber); }
   .side { display: contents; }
   .middle { margin: calc(1.5 * var(--u)) 0 0; }
   .sub { margin-top: .5em; }
+  .after { position: absolute; bottom: 0; left: 0; right: 0; justify-content: center; }
+  .split:has(.after) { padding-bottom: calc(16 * var(--u)); }
+  .after :is(.open, .link) { padding-left: .9em; padding-right: .9em; font-size: calc(3.6 * var(--u)); }
   .side > .link { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); margin: 0; }
   .causes { flex: 1; gap: calc(1.6 * var(--u)); }
   .cause { font-size: calc(4.4 * var(--u)); min-height: 48px; border-radius: calc(3.6 * var(--u)); }
