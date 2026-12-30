@@ -5,8 +5,9 @@ import { cookies } from "next/headers";
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
 import { machineState } from "@/lib/live-machines";
 import type { LastWindow } from "@/lib/live-machines";
-import { MICROSTOP_SECONDS, machineSaid } from "@/lib/machine-cause";
+import { MICROSTOP_SECONDS } from "@/lib/machine-cause";
 import type { CauseNode } from "@/lib/machine-cause";
+import { splitNote } from "@/lib/pending";
 import { pickShift } from "@/lib/shifts";
 import { ASK_WITHIN_MS, tabletCauses } from "@/lib/tablet";
 import type { TabletData } from "@/lib/tablet";
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 type Shift = { shift_instance_id: string; starts_at: string; shift_instance_lines: { line_id: string }[] };
 
-export async function GET(_: NextRequest, { params }: { params: Promise<{ machineId: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ machineId: string }> }) {
   try {
     const cookieStore = await cookies();
     const client = createRouteHandlerClient({ cookies: () => cookieStore as any });
@@ -23,6 +24,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ machin
     if (authError || !user) return NextResponse.json({ ok: false, error: "Inicia sesión." }, { status: 401 });
     const db = client.schema("liwa") as any;
     const { machineId } = await params;
+    const list = req.nextUrl.searchParams.has("list"); // la lista de paros está abierta
     const read = async (query: any) => {
       const { data, error } = await query;
       if (error) throw error;
@@ -49,18 +51,22 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ machin
       .eq("org_id", machine.org_id).eq("plant_id", machine.plant_id).eq("machine_id", machine.id)
       .gte("ts_start", shift?.starts_at).order("ts_start", { ascending: false }).limit(1).maybeSingle();
     const stopsOf = () => db.from("events")
-      .select("id, started_at, ended_at, duration_s, notes, taxonomy_node_id")
+      .select("id, started_at, ended_at, duration_s, notes, source, startup_gap, status, is_planned, taxonomy_node_id")
       .eq("org_id", machine.org_id).eq("machine_id", machine.id)
       .gt("duration_s", MICROSTOP_SECONDS).not("ended_at", "is", null)
       .order("started_at", { ascending: false });
 
-    const [running, stopped, pending, last] = await Promise.all([
+    const [running, stopped, pending, shiftStops, micro] = await Promise.all([
       shift ? read(windowsOf().gt("run_time_s", 0)) : null,
       shift ? read(windowsOf().eq("run_time_s", 0)) : null,
       read(stopsOf().eq("status", "pending").eq("is_planned", false).eq("startup_gap", false)
         .gte("ended_at", new Date(now.getTime() - ASK_WITHIN_MS).toISOString()).limit(20)),
-      shift ? read(stopsOf().gte("started_at", shift.starts_at).limit(1).maybeSingle()) : null,
-    ]) as [LastWindow | null, LastWindow | null, any[], any];
+      shift ? read(stopsOf().gte("started_at", shift.starts_at).limit(100)) : [],
+      shift && list ? read(db.from("events").select("duration_s")
+        .eq("org_id", machine.org_id).eq("machine_id", machine.id)
+        .lte("duration_s", MICROSTOP_SECONDS).not("ended_at", "is", null)
+        .gte("started_at", shift.starts_at).limit(1000)) : null,
+    ]) as [LastWindow | null, LastWindow | null, any[], any[], { duration_s: number }[] | null];
 
     const latest = running && stopped
       ? (running.ts_start > stopped.ts_start ? running : stopped)
@@ -70,7 +76,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ machin
 
     // Las causas solo hacen falta cuando hay algo que preguntar o que nombrar.
     let causes: TabletData["causes"] = null;
-    if (pending.length) {
+    if (pending.length || (list && shiftStops.length)) {
       const [nodes, chosen, used, micro] = await Promise.all([
         read(db.from("taxonomy_nodes")
           .select("id, parent_id, name, plant_id, is_active, is_planned, requires_detail")
@@ -85,9 +91,12 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ machin
       causes = tabletCauses(nodes as CauseNode[], machine.plant_id,
         chosen.map((c: any) => c.taxonomy_node_id), used.map((u: any) => u.taxonomy_node_id), micro?.l3_id ?? null);
     }
-    const lastCause = last?.taxonomy_node_id
-      ? await read(db.from("taxonomy_nodes").select("name").eq("id", last.taxonomy_node_id).maybeSingle())
-      : null;
+    const named = [...new Set(shiftStops.map((e) => e.taxonomy_node_id).filter(Boolean))];
+    const names = new Map<string, string>((named.length
+      ? await read(db.from("taxonomy_nodes").select("id, name").in("id", named)) : []).map((n: any) => [n.id, n.name]));
+    const show = (e: any) => ({
+      id: e.id, started_at: e.started_at, ended_at: e.ended_at, duration_s: e.duration_s, said: splitNote(e).said,
+    });
 
     const body: TabletData = {
       ok: true,
@@ -96,10 +105,12 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ machin
       machine: { id: machine.id, name: machine.name ?? machine.code },
       state,
       since: state === "run" || state === "stop" ? other?.ts_end ?? shift?.starts_at ?? null : null,
-      last_stop: last && { started_at: last.started_at, duration_s: last.duration_s, cause: lastCause?.name ?? null },
-      pending: pending.map((s) => ({
-        id: s.id, started_at: s.started_at, ended_at: s.ended_at, duration_s: s.duration_s, said: machineSaid(s.notes),
+      stops: shiftStops.map((e) => ({
+        ...show(e), cause: names.get(e.taxonomy_node_id) ?? null,
+        ask: e.status === "pending" && e.is_planned === false && e.startup_gap === false,
       })),
+      micro: micro && { count: micro.length, seconds: micro.reduce((sum, e) => sum + Number(e.duration_s), 0) },
+      pending: pending.map(show),
       causes,
     };
     return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
