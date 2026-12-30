@@ -11,12 +11,21 @@ type Event = {
 type Learn = { said: string; is_planned: boolean; others: number };
 export type Saved = { text: string; learned: boolean };
 
+/** Un nivel del árbol. El último es el que se guarda. */
+const Level = ({ name, items, on, onPick }: { name: string; items: string[]; on: number; onPick: (i: number) => void }) => (
+  <div role="group" aria-label={name}>
+    <h3>{name}</h3>
+    <div>{items.map((item, i) => <button key={i} type="button" aria-pressed={i === on} onClick={() => onPick(i)}>{item}</button>)}</div>
+  </div>
+);
+
 /** Un paro y las causas para clasificarlo con un toque. */
 export function ClassifyForm({ id, stop, onSaved }: { id: string; stop?: PendingStop; onSaved: (result: Saved) => void }) {
   const [event, setEvent] = useState<Event | null>(null);
   const [tree, setTree] = useState<CauseTree[]>([]);
   const [learn, setLearn] = useState<Learn | null>(null);
   const [type, setType] = useState(0);
+  const [group, setGroup] = useState(0);
   const [causeId, setCauseId] = useState<string | null>(null);
   const [remember, setRemember] = useState(true);
   const [note, setNote] = useState("");
@@ -41,7 +50,9 @@ export function ClassifyForm({ id, stop, onSaved }: { id: string; stop?: Pending
     return () => abort.abort();
   }, [id]);
 
-  const cause = types.flatMap((t) => t.groups.flatMap((g) => g.causes)).find((c) => c.id === causeId) ?? null;
+  const groups = types[type]?.groups ?? [];
+  const causes = groups[group]?.causes ?? [];
+  const cause = causes.find((c) => c.id === causeId) ?? null;
   // Solo se recuerda una causa final, sin detalle obligatorio y del mismo tipo que mandó la máquina.
   const canRemember = !!learn && !!cause && cause.final && !cause.detail && cause.planned === learn.is_planned;
 
@@ -92,24 +103,13 @@ export function ClassifyForm({ id, stop, onSaved }: { id: string; stop?: Pending
         {said && <p className={p.said}><small>Texto de la máquina</small>{said}</p>}
 
         {event && types.length === 0 && <p className={p.empty}>Aún no hay causas. Se crean en Configuración.</p>}
-        {types.length > 1 && (
-          <div className={p.types} role="group" aria-label="Tipo de paro">
-            {types.map((t, i) => (
-              <button key={t.name} type="button" aria-pressed={i === type} onClick={() => { if (i !== type) { setType(i); setCauseId(null); } }}>{t.name}</button>
-            ))}
+        {types.length > 0 && (
+          <div className={p.tree}>
+            <Level name="Tipo" items={types.map((t) => t.name)} on={type} onPick={(i) => { if (i !== type) { setType(i); setGroup(0); setCauseId(null); } }} />
+            <Level name="Grupo" items={groups.map((g) => g.name ?? "Otras")} on={group} onPick={(i) => { if (i !== group) { setGroup(i); setCauseId(null); } }} />
+            <Level name="Causa" items={causes.map((c) => c.name)} on={causes.findIndex((c) => c.id === causeId)} onPick={(i) => setCauseId(causes[i].id === causeId ? null : causes[i].id)} />
           </div>
         )}
-        {types[type]?.groups.map((g) => (
-          <div key={g.id} className={p.group} role="group" aria-label={g.name ?? types[type].name}>
-            {g.name && <h3>{g.name}</h3>}
-            <div>
-              {g.causes.map((c) => (
-                <button key={c.id} type="button" aria-pressed={c.id === causeId} data-loose={!!g.name && c.id === g.id}
-                  onClick={() => setCauseId(c.id === causeId ? null : c.id)}>{c.name}</button>
-              ))}
-            </div>
-          </div>
-        ))}
         {event && (
           <label className={p.note}>
             <textarea rows={1} aria-label="Nota" placeholder={cause?.detail ? "Nota: esta causa pide un detalle" : "Nota"} value={note} onChange={(e) => setNote(e.target.value)} />
