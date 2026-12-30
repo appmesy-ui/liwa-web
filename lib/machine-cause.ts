@@ -23,6 +23,16 @@ export function machineSaid(notes: string | null | undefined): string | null {
   return !text || /^paro( sin causa)?$|gateway|^liwa_/.test(plainText(text)) ? null : text;
 }
 
+type Taught = { startup_gap: boolean; source: string | null; is_planned: boolean; duration_s: number | null; notes: string | null };
+
+/** El texto de la máquina que se puede enseñar con este paro, o null. */
+export function teachable(ev: Taught): string | null {
+  if (ev.startup_gap || !["auto", "api"].includes(ev.source ?? "")) return null;
+  if (!ev.is_planned && (ev.duration_s ?? 0) <= MICROSTOP_SECONDS) return null;
+  const said = machineSaid(ev.notes);
+  return said && said.length <= 200 ? said : null;
+}
+
 /** La nota de quien clasifica, sin perder lo que dijo la máquina: "Avería de la válvula · cambiada la junta". */
 export function noteWithSaid(said: string, note: string): string {
   const text = note.replace(/[^\S\n]+/g, " ").trim();

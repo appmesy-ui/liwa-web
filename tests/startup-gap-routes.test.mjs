@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { splitNote } from "../lib/pending.ts";
+import { teachable } from "../lib/machine-cause.ts";
 
 const response={json:(body,opts)=>({body,status:opts?.status??200})};
 function loadRoute(path,client){
  const src=stripTypeScriptTypes(readFileSync(path,"utf8"),{mode:"strip"}).replace(/^import .*?;\s*$/gm,"").replace(/^export /gm,"");
- return new Function("createRouteHandlerClient","cookies","NextResponse","splitNote",src+"\nreturn {GET, PATCH:typeof PATCH==='undefined'?undefined:PATCH};")(()=>client,()=>({}),response,splitNote);
+ return new Function("createRouteHandlerClient","cookies","NextResponse","splitNote","teachable",src+"\nreturn {GET, PATCH:typeof PATCH==='undefined'?undefined:PATCH};")(()=>client,()=>({}),response,splitNote,teachable);
 }
 const event={id:"e1",org_id:"o1",plant_id:"p1",line_id:"l1",machine_id:null,startup_gap:true,duration_s:1380,
  started_at:"2026-12-23T05:00:00Z",ended_at:"2026-12-23T05:23:00Z",status:"pending",notes:"test",classified_at:null};

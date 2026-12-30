@@ -11,12 +11,14 @@ import s from "../tablet.module.css";
 const REFRESH_MS = 5_000;
 const OFFLINE_MS = 30_000;
 const DONE_MS = 6_000;
+const REMEMBER_MS = 15_000; // con «Recordar» hay algo que leer
 const LIST_IDLE_MS = 90_000;
 
 const LABEL: Record<MachineState, string> = {
   run: "En marcha", stop: "Parada", stale: "Sin datos", waiting: "Esperando datos", no_shift: "Sin turno",
 };
-type Answer = { stop: TabletStop; cause: TabletCause; causes: NonNullable<TabletData["causes"]>; saved: boolean };
+type Remember = { said: string; others: number; on: boolean; busy: boolean };
+type Answer = { stop: TabletStop; cause: TabletCause; causes: NonNullable<TabletData["causes"]>; saved: boolean; remember: Remember | null };
 
 export default function TabletPage() {
   const { machineId } = useParams<{ machineId: string }>();
@@ -121,8 +123,8 @@ export default function TabletPage() {
 
   // «Apuntado» se quita solo.
   useEffect(() => {
-    if (!answer?.saved) return;
-    const t = setTimeout(() => setAnswer(null), DONE_MS);
+    if (!answer?.saved || answer.remember?.busy) return;
+    const t = setTimeout(() => setAnswer(null), answer.remember ? REMEMBER_MS : DONE_MS);
     return () => clearTimeout(t);
   }, [answer]);
 
@@ -150,7 +152,7 @@ export default function TabletPage() {
   async function choose(cause: TabletCause) {
     if (!stop || !data?.causes) return;
     setNotice(null);
-    setAnswer({ stop, cause, causes: data.causes, saved: false });
+    setAnswer({ stop, cause, causes: data.causes, saved: false, remember: null });
     version.current++;
     try {
       const res = await fetch(`/api/tablet/stops/${stop.id}`, {
@@ -161,7 +163,8 @@ export default function TabletPage() {
       if (res.ok) {
         forget(stop.id, cause.name);
         setOpened(null);
-        setAnswer((a) => a && { ...a, saved: true });
+        const { remember } = await res.json().catch(() => ({ remember: null }));
+        setAnswer((a) => a && { ...a, saved: true, remember: remember && { ...remember, on: false, busy: false } });
         load();
         return;
       }
@@ -172,6 +175,29 @@ export default function TabletPage() {
       setNotice("Sin conexión. Vuelve a tocar la causa.");
     }
     setAnswer(null);
+  }
+
+  // Siempre empieza apagado: LIWA solo recuerda la causa si alguien lo enciende en ese paro.
+  async function remember(on: boolean) {
+    if (!answer?.remember) return;
+    const { stop: { id } } = answer;
+    const put = (to: Partial<Remember>) =>
+      setAnswer((a) => a && a.stop.id === id && a.remember ? { ...a, remember: { ...a.remember, ...to } } : a);
+    setNotice(null);
+    put({ on, busy: true });
+    version.current++;
+    try {
+      const res = await fetch(`/api/tablet/stops/${id}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remember: on }),
+      });
+      version.current++;
+      if (!res.ok) throw new Error();
+      put({ busy: false });
+      load(true); // puede haber puesto la causa a otros paros, o habérsela quitado
+    } catch {
+      put({ on: !on, busy: false });
+      setNotice(on ? "No se ha podido recordar." : "No se ha podido olvidar.");
+    }
   }
 
   async function undo() {
@@ -245,13 +271,23 @@ export default function TabletPage() {
             <h1 className={s.title}>{answer?.saved ? "Apuntado." : "¿Por qué paró?"}</h1>
             <p className={s.sub}><b>{long}</b>, {span}</p>
             {shown.said && !answer && <p className={s.sub}>La máquina dice: {shown.said}</p>}
+            {answer?.remember && (
+              <label className={s.remember}>
+                <span>
+                  <b>Recordar</b>
+                  Cuando una máquina diga «{answer.remember.said}», LIWA pondrá sola «{answer.cause.name}»
+                  {answer.remember.others > 0 && (answer.remember.others === 1 ? ", también en el otro paro sin causa que lo dice" : `, también en los otros ${answer.remember.others} paros sin causa que lo dicen`)}.
+                </span>
+                <input type="checkbox" role="switch" checked={answer.remember.on} disabled={answer.remember.busy} onChange={(e) => remember(e.target.checked)} />
+              </label>
+            )}
             {notice && <p className={s.notice} role="alert">{notice}</p>}
           </div>
           {answer
             ? (
               <div className={s.after} style={{ visibility: answer.saved ? "visible" : "hidden" }}>
                 <button className={s.open} onClick={home}>Volver al inicio</button>
-                <button className={s.link} onClick={undo}>Deshacer</button>
+                <button className={s.link} disabled={answer.remember?.busy} onClick={undo}>Deshacer</button>
               </div>
             )
             : more
