@@ -72,6 +72,8 @@ button.row b { color: var(--amber); }
 .row small { display: block; margin-top: .15em; font-size: .76em; font-weight: 400; color: var(--soft); }
 .row span { flex: none; font-variant-numeric: tabular-nums; }
 .row svg { flex: none; width: .45em; fill: none; stroke: var(--soft); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.day { margin: 1.5em 0 .5em; padding: 0 .75em; font-size: calc(1.9 * var(--u)); font-weight: 600; letter-spacing: -.01em; color: var(--soft); }
+.day:first-child { margin-top: .3em; }
 .row[data-soft] { border: 0; color: var(--soft); }
 .row[data-now] b { color: #ff8d98; animation: blink 1.4s ease-in-out infinite; }
 @keyframes blink { 50% { opacity: .25; } }
@@ -107,6 +109,7 @@ button.row b { color: var(--amber); }
   .causes { flex: 1; gap: calc(1.6 * var(--u)); }
   .cause { font-size: calc(4.4 * var(--u)); min-height: 48px; border-radius: calc(3.6 * var(--u)); }
   .list { flex: 1; }
+  .day { font-size: calc(3.4 * var(--u)); }
   .row { min-height: calc(12 * var(--u)); font-size: calc(4 * var(--u)); border-radius: calc(3.2 * var(--u)); }
   .open { font-size: calc(3.8 * var(--u)); }
   .scroll { grid-auto-rows: minmax(calc(12 * var(--u)), max-content); }

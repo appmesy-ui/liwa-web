@@ -56,17 +56,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ mach
       .gt("duration_s", MICROSTOP_SECONDS).not("ended_at", "is", null)
       .order("started_at", { ascending: false });
 
-    const [running, stopped, pending, shiftStops, micro] = await Promise.all([
+    const unanswered = () => stopsOf().eq("status", "pending").eq("is_planned", false).eq("startup_gap", false);
+
+    const [running, stopped, pending, shiftStops, older, micro] = await Promise.all([
       shift ? read(windowsOf().gt("run_time_s", 0)) : null,
       shift ? read(windowsOf().eq("run_time_s", 0)) : null,
-      read(stopsOf().eq("status", "pending").eq("is_planned", false).eq("startup_gap", false)
+      read(unanswered()
         .gte("ended_at", new Date(now.getTime() - ASK_WITHIN_MS).toISOString()).limit(20)),
       shift ? read(stopsOf().gte("started_at", shift.starts_at).limit(100)) : [],
+      read(unanswered().lt("started_at", shift?.starts_at ?? nowIso).limit(100)),
       shift && list ? read(db.from("events").select("duration_s")
         .eq("org_id", machine.org_id).eq("machine_id", machine.id)
         .lte("duration_s", MICROSTOP_SECONDS).not("ended_at", "is", null)
         .gte("started_at", shift.starts_at).limit(1000)) : null,
-    ]) as [LastWindow | null, LastWindow | null, any[], any[], { duration_s: number }[] | null];
+    ]) as [LastWindow | null, LastWindow | null, any[], any[], any[], { duration_s: number }[] | null];
 
     const latest = running && stopped
       ? (running.ts_start > stopped.ts_start ? running : stopped)
@@ -76,7 +79,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ mach
 
     // Las causas solo hacen falta cuando hay algo que preguntar o que nombrar.
     let causes: TabletData["causes"] = null;
-    if (pending.length || (list && shiftStops.length)) {
+    if (pending.length || (list && (shiftStops.length || older.length))) {
       const [nodes, chosen, used, micro] = await Promise.all([
         read(db.from("taxonomy_nodes")
           .select("id, parent_id, name, plant_id, is_active, is_planned, requires_detail")
@@ -109,6 +112,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ mach
         ...show(e), cause: names.get(e.taxonomy_node_id) ?? null,
         ask: e.status === "pending" && e.is_planned === false && e.startup_gap === false,
       })),
+      older: older.map(show),
       micro: micro && { count: micro.length, seconds: micro.reduce((sum, e) => sum + Number(e.duration_s), 0) },
       pending: pending.map(show),
       causes,
