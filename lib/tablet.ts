@@ -9,6 +9,8 @@ export const ASK_WITHIN_MS = 60 * 60 * 1000;
 
 export type TabletCause = { id: string; name: string; group: string | null };
 export type TabletStop = { id: string; started_at: string; ended_at: string; duration_s: number; said: string | null };
+/** Un paro del turno. `ask`: se puede contestar desde la tablet. */
+export type ShiftStop = TabletStop & { cause: string | null; ask: boolean };
 export type TabletData = {
   ok: true;
   now: string;
@@ -16,7 +18,9 @@ export type TabletData = {
   machine: { id: string; name: string };
   state: MachineState;
   since: string | null;
-  last_stop: { started_at: string; duration_s: number; cause: string | null } | null;
+  /** Los del turno, del más reciente al más antiguo. Los microparos van solo contados y con la lista abierta. */
+  stops: ShiftStop[];
+  micro: { count: number; seconds: number } | null;
   pending: TabletStop[];
   causes: { buttons: TabletCause[]; others: TabletCause[] } | null;
 };
