@@ -141,7 +141,7 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className={`${font.className} ${s.screen}`} data-full-bleed>
+    <div className={`${font.className} ${s.screen}`}>
       <TopNav current="/dashboard" email={email} />
       <div className={s.main}>
         <div className={s.top}>

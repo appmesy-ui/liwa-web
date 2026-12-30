@@ -13,7 +13,7 @@ export default function Screen({ current, className = "", children }: { current:
       .catch(() => {});
   }, []);
   return (
-    <div className={`${font.className} ${s.screen} ${className}`} data-full-bleed>
+    <div className={`${font.className} ${s.screen} ${className}`}>
       <TopNav current={current} email={email} />
       <div className={s.main}>{children}</div>
     </div>
